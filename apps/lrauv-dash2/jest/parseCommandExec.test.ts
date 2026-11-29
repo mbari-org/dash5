@@ -83,6 +83,14 @@ describe('parseDirectiveParams', () => {
   it('returns empty map for a plain run directive', () => {
     expect(parseDirectiveParams('load Default;run').size).toBe(0)
   })
+
+  it('extracts params from multi-SBD chunked cell-comms form', () => {
+    // Chunked cell delivery wraps the payload in quotes and appends a chunk suffix.
+    const data =
+      'sched 20250616T0415 "load Science/sci2_circle_hotspot.tl;set sci2_circle_hotspot.MissionTimeout 24 h;run" 41tnk 1 6'
+    const params = parseDirectiveParams(data)
+    expect(params.get('missiontimeout')).toBe('24 hour')
+  })
 })
 
 describe('scoreDirectiveMatch — contradiction rule', () => {

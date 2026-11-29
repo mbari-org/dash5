@@ -440,6 +440,10 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
     {
       enabled: !!currentMissionStartedAt,
       staleTime: 60 * 1000,
+      // Poll every 5 s until CommandExec data arrives — the burst may not be
+      // indexed yet when currentMissionStartedAt first becomes available.
+      refetchInterval: (data: EventInfo[] | undefined) =>
+        (data ?? []).some((e) => e.component === 'CommandExec') ? false : 5000,
     }
   )
 
@@ -788,7 +792,14 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
                   currentMissionPath
                 )
                   ? enriched.reduce((bestIdx, item, idx) => {
-                      if (item.status !== 'TBD' && item.status !== 'pending')
+                      // Allow TBD, pending, and completed candidates.
+                      // Completed directives from the previous interval are
+                      // exactly the "after mission" case this fallback recovers.
+                      if (
+                        item.status !== 'TBD' &&
+                        item.status !== 'pending' &&
+                        item.status !== 'completed'
+                      )
                         return bestIdx
                       if (!isMissionCommand(item.event.data, item.event.text))
                         return bestIdx

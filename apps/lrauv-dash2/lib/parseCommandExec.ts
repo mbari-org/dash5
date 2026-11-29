@@ -57,10 +57,21 @@ export function parseCommandExecLoad(texts: string[]): CommandExecLoad | null {
   return { missionPath, params }
 }
 
+// Strip multi-SBD chunk framing and return the payload ready for param parsing.
+// Input:  'sched 20250616T0415 "load ...;set keepstation.Speed 1 m/s;run" 41tnk 1 6'
+// Output: 'load ...;set keepstation.Speed 1 m/s;run'
+const extractDirectivePayload = (data: string): string => {
+  const cleaned = data
+    .replace(/^sched\s+(?:\d{8}T\d{2,4}|asap)?\s*/i, '')
+    .trim()
+  const quoted = cleaned.match(/^"([\s\S]*)"/)
+  return quoted ? quoted[1].trim() : cleaned
+}
+
 /** Parse set-param pairs from a directive data/text string. */
 export function parseDirectiveParams(data: string): Map<string, string> {
   const params = new Map<string, string>()
-  const segments = data.split(/[;\n]/)
+  const segments = extractDirectivePayload(data).split(/[;\n]/)
   for (const seg of segments) {
     const parsed = parseSetText(seg.trim())
     if (parsed) params.set(parsed[0], parsed[1])
