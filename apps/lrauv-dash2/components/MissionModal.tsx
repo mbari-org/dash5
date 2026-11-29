@@ -262,10 +262,10 @@ const MissionModal: React.FC<MissionModalProps> = ({
     }) ?? []
 
   // Advance past the Mission step once selectedMissionData is available after
-  // auto-select. Skips Waypoints for missions that don't take them, matching
-  // the behavior of the manual Next button in useMissionModalSteps.
-  // Guard on step 0: if the operator clicks Next before the script loads,
-  // don't jump them backward when data arrives.
+  // auto-select. Mirrors the skip chain in useMissionModalSteps.handleNext:
+  // skip Waypoints if empty, then Parameters if empty, then Safety & Comms
+  // if both empty. Guard on step 0 so a slow script load cannot jump the
+  // operator backward if they already clicked Next.
   useEffect(() => {
     if (!pendingAutoAdvanceRef.current || !selectedMissionData) return
     if (currentStepIndex !== 0) {
@@ -273,8 +273,20 @@ const MissionModal: React.FC<MissionModalProps> = ({
       return
     }
     pendingAutoAdvanceRef.current = false
-    setCurrentStepIndex(waypoints.length === 0 ? 2 : 1)
-  }, [selectedMissionData, waypoints, currentStepIndex])
+    let nextStep = 1
+    if (waypoints.length === 0) nextStep = 2
+    if (nextStep === 2 && parameters.length === 0) nextStep = 3
+    if (nextStep === 3 && safetyParams.length === 0 && commsParams.length === 0)
+      nextStep = 4
+    setCurrentStepIndex(nextStep)
+  }, [
+    selectedMissionData,
+    waypoints,
+    parameters,
+    safetyParams,
+    commsParams,
+    currentStepIndex,
+  ])
 
   const { data: stationsData } = useStations({ enabled: waypoints.length > 0 })
   // GeoJSON coordinates are in [lon, lat] order
