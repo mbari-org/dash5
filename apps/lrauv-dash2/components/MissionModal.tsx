@@ -107,20 +107,15 @@ const MissionModal: React.FC<MissionModalProps> = ({
 
   // Controls which step MissionModalView opens on.
   // Stays at 0 (Mission selection) until a mission is auto-selected, then
-  // advances to 1 so the operator doesn't have to click Next manually.
+  // advances past the Mission step once mission data confirms the correct step.
   const [currentStepIndex, setCurrentStepIndex] = useState(0)
+  // Set when auto-select picks a mission; cleared once the step advance fires.
+  const pendingAutoAdvanceRef = useRef(false)
 
   // Auto-select mission from globalModalId meta if provided (only once on initial load)
   useEffect(() => {
     const missionPath = globalModalId?.meta?.mission
     const eventData = globalModalId?.meta?.eventData
-
-    // MissionModal only mounts when id === 'newMission', so this branch is unreachable
-    // while mounted; state resets naturally on unmount.
-    if (!globalModalId?.id || globalModalId?.id !== 'newMission') {
-      hasAutoSelectedRef.current = false
-      return
-    }
 
     // Gate on all three data sources. Returning early (without touching the ref)
     // lets the effect retry naturally when any loading flag flips to false —
@@ -144,8 +139,10 @@ const MissionModal: React.FC<MissionModalProps> = ({
         // Ref is set inside so a delayed load doesn't fire after the operator has moved on.
         if (currentStepIndex === 0 && !selectedMission) {
           hasAutoSelectedRef.current = true
+          pendingAutoAdvanceRef.current = true
           setSelectedMission(matchingMission.id)
-          setCurrentStepIndex(1)
+          // Don't set the step here — wait for selectedMissionData to load so
+          // we can skip Waypoints for missions that don't take them (see effect below).
           if (eventData) {
             setSelectedMissionCategory('Recent Runs')
           } else if (matchingMission.recentRun) {
@@ -199,6 +196,8 @@ const MissionModal: React.FC<MissionModalProps> = ({
   })
 
   const handleSelectMission = (id?: string | null) => {
+    // Cancel any pending auto-advance if the operator picks a mission manually.
+    pendingAutoAdvanceRef.current = false
     setSelectedMission(id ?? undefined)
   }
 
@@ -261,6 +260,21 @@ const MissionModal: React.FC<MissionModalProps> = ({
         will be skipped/Longitude of ${makeOrdinal(index + 1)} waypoint.`,
       }
     }) ?? []
+
+  // Advance past the Mission step once selectedMissionData is available after
+  // auto-select. Skips Waypoints for missions that don't take them, matching
+  // the behavior of the manual Next button in useMissionModalSteps.
+  // Guard on step 0: if the operator clicks Next before the script loads,
+  // don't jump them backward when data arrives.
+  useEffect(() => {
+    if (!pendingAutoAdvanceRef.current || !selectedMissionData) return
+    if (currentStepIndex !== 0) {
+      pendingAutoAdvanceRef.current = false
+      return
+    }
+    pendingAutoAdvanceRef.current = false
+    setCurrentStepIndex(waypoints.length === 0 ? 2 : 1)
+  }, [selectedMissionData, waypoints, currentStepIndex])
 
   const { data: stationsData } = useStations({ enabled: waypoints.length > 0 })
   // GeoJSON coordinates are in [lon, lat] order

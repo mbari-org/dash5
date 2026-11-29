@@ -34,7 +34,10 @@ jest.mock('../lib/useMissionData', () => ({
   useMissionData: () => ({
     recentRuns: [],
     allMissions: [matchingMission],
-    selectedMissionData: null,
+    selectedMissionData: {
+      latLonNamePairs: [{ latName: 'lat1', lonName: 'lon1' }],
+      scriptArgs: [],
+    },
     isRecentRunsLoading: false,
     isFrequentRunsLoading: false,
     isMissionListLoading: false,
@@ -135,7 +138,7 @@ describe('MissionModal', () => {
     // After auto-select fires, the modal advances to step 1 (Waypoints)
     await waitFor(() => {
       expect(
-        screen.getByText(/Set up to 0 waypoints for Tethys/i)
+        screen.getByText(/Set up to 1 waypoint for Tethys/i)
       ).toBeInTheDocument()
     })
   })
