@@ -626,6 +626,34 @@ const VehiclePath: React.FC<VehiclePathProps> = ({
   const showReachedWaypoints = isLeafChecked(name, 'reachedWaypoints')
   const showEmergencies = isLeafChecked(name, 'emergencies')
 
+  // Waypoint trajectory and rings are independent of the GPS track.
+  // A vehicle can have planned waypoints before /vpos returns any GPS fixes.
+  const waypointSection =
+    showWaypoints && futureRoute ? (
+      <>
+        {/* dashed future waypoint trajectory */}
+        <Polyline
+          positions={futureRoute}
+          pathOptions={{ color, weight: 5, opacity: 0.6, dashArray: '5, 10' }}
+        />
+        {/* small dotted circles around future waypoint positions (exclude latest position) */}
+        {futureRoute.slice(1).map((p, i) => (
+          <Circle
+            key={`${name}:future-ring:${i}:${p.join()}`}
+            center={{ lat: p[0], lng: p[1] }}
+            pathOptions={{
+              color,
+              fillColor: color,
+              fillOpacity: 0.1,
+              weight: 1,
+              dashArray: '4, 4',
+            }}
+            radius={20}
+          />
+        ))}
+      </>
+    ) : null
+
   const gpsSection = route?.length ? (
     <>
       {/* When split mode is active (dimTime set) only render the past segment.
@@ -647,31 +675,6 @@ const VehiclePath: React.FC<VehiclePathProps> = ({
           }}
         />
       )}
-      {/* dashed future waypoint trajectory */}
-      {showWaypoints && futureRoute && (
-        <Polyline
-          positions={futureRoute}
-          pathOptions={{ color, weight: 5, opacity: 0.6, dashArray: '5, 10' }}
-        />
-      )}
-
-      {/* small dotted circles around future waypoint positions (exclude latest position) */}
-      {showWaypoints &&
-        futureRoute &&
-        futureRoute.slice(1).map((p, i) => (
-          <Circle
-            key={`${name}:future-ring:${i}:${p.join()}`}
-            center={{ lat: p[0], lng: p[1] }}
-            pathOptions={{
-              color,
-              fillColor: color,
-              fillOpacity: 0.1,
-              weight: 1,
-              dashArray: '4, 4',
-            }}
-            radius={20}
-          />
-        ))}
       {/* GPS surfacing dots — visible when GPS Fixes leaf is checked.
           Index 0 is the latest position rendered separately as the solid
           current-position dot; skip it here. Non-interactive. */}
@@ -886,6 +889,7 @@ const VehiclePath: React.FC<VehiclePathProps> = ({
 
   return (
     <>
+      {waypointSection}
       {gpsSection}
 
       {/* ===== Argos positions ===== */}
@@ -904,10 +908,9 @@ const VehiclePath: React.FC<VehiclePathProps> = ({
           const radiusMeters = Number.isFinite(lcValue)
             ? accuracyRadii[lcValue] ?? 0
             : 0
-          // Always use vehicle color for the dot and circle border.
-          // If there's an error (bad LC / no fix), that's shown in the tooltip
-          // text instead of changing the color to red.
-          const argoColor = color
+          // Dot uses vehicle color; accuracy circle uses fixed Dash4 blue
+          // so the visual contract is consistent regardless of vehicle color.
+          const ARGOS_ACCURACY_BLUE = '#1a56db'
           return (
             <React.Fragment
               key={`${name}:argo:${point.eventId ?? point.unixTime}`}
@@ -915,8 +918,8 @@ const VehiclePath: React.FC<VehiclePathProps> = ({
               <CircleMarker
                 center={{ lat: point.latitude, lng: point.longitude }}
                 radius={4}
-                color={argoColor}
-                fillColor={argoColor}
+                color={color}
+                fillColor={color}
                 fillOpacity={0.7}
                 weight={5}
               >
@@ -945,11 +948,11 @@ const VehiclePath: React.FC<VehiclePathProps> = ({
                   center={{ lat: point.latitude, lng: point.longitude }}
                   radius={radiusMeters}
                   pathOptions={{
-                    color: argoColor,
+                    color: ARGOS_ACCURACY_BLUE,
                     weight: 2,
                     opacity: 0.6,
                     dashArray: '5 7',
-                    fillColor: argoColor,
+                    fillColor: ARGOS_ACCURACY_BLUE,
                     fillOpacity: 0.15,
                   }}
                 />

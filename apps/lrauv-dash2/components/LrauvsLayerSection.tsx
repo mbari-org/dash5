@@ -49,6 +49,11 @@ export const LrauvsLayerSection: React.FC<LrauvsLayerSectionProps> = ({
 
   const { setFlyToRequest } = useMapCamera()
 
+  // When a search filter is active, root checkbox state and actions apply only
+  // to the visible (filtered) vehicles so the operator isn't surprised by a
+  // click that changes layers for vehicles outside the search results.
+  const activeVehicleNames = isFiltering ? filteredVehicleNames : vehicleNames
+
   // Clear hover state when this section unmounts (e.g. modal closed) so
   // yellow highlight overlays don't persist on the map after dismissal.
   useEffect(() => {
@@ -137,9 +142,11 @@ export const LrauvsLayerSection: React.FC<LrauvsLayerSectionProps> = ({
     // GPS fixes are capped at GPS_FIXES_DISPLAY_CAP to match rendered dots.
     // Waypoints are capped at 1 (latestPosition) + 20 planned points,
     // matching the per-leaf hover and center-on-vehicle behavior.
+    // Use activeVehicleNames so a search filter scopes the center action
+    // to visible vehicles only, matching checkbox behavior.
     const WAYPOINTS_CAP = GPS_FIXES_DISPLAY_CAP + 1
     const pts: [number, number][] = []
-    vehicleNames.forEach((vn) => {
+    activeVehicleNames.forEach((vn) => {
       const positions = getVehicleLeafPositions(vn)
       if (positions) {
         ORDERED_LEAF_KEYS.forEach((leaf) => {
@@ -159,7 +166,7 @@ export const LrauvsLayerSection: React.FC<LrauvsLayerSectionProps> = ({
     const bounds = computeBounds(pts)
     if (bounds) setFlyToRequest({ lat: 0, lon: 0, bounds })
   }, [
-    vehicleNames,
+    activeVehicleNames,
     getVehicleLeafPositions,
     isLeafChecked,
     computeBounds,
@@ -167,11 +174,6 @@ export const LrauvsLayerSection: React.FC<LrauvsLayerSectionProps> = ({
   ])
 
   if (isFiltering && filteredVehicleNames.length === 0) return null
-
-  // When a search filter is active, root checkbox state and actions apply only
-  // to the visible (filtered) vehicles so the operator isn't surprised by a
-  // click that changes layers for vehicles outside the search results.
-  const activeVehicleNames = isFiltering ? filteredVehicleNames : vehicleNames
 
   const allVehiclesAllOn =
     activeVehicleNames.length > 0 &&
