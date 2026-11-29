@@ -2178,3 +2178,130 @@ test('promotes pending in-flight sat send to running instead of injecting a synt
   // Operator name should come from the original event, not "Unknown" from a synthetic row.
   expect(screen.queryByText('Unknown')).not.toBeInTheDocument()
 })
+
+test('promotes an after-mission directive via CommandExec logImportant burst', async () => {
+  // Scenario: an "after mission" keepstation directive was queued while the
+  // previous mission was running (no scheduled time). matchingMissionIndex,
+  // sourceEventIdx, and inFlightPendingIdx all miss it. The CommandExec
+  // logImportant burst provides the match.
+  //
+  // Also validates path normalization: the directive data has the full path
+  // "Transport/keepstation.tl" and the CommandExec burst has
+  // "./Missions/Transport/keepstation.tl" — both must normalize to
+  // "transport/keepstation" for missionKeysMatch to succeed.
+  const deploymentStart = Date.now() - 2 * 60 * 60 * 1000 // 2h ago
+  const sentTime = Date.now() - 90 * 60 * 1000 // 90 min ago — during previous mission
+  const missionStartedTime = Date.now() - 10 * 60 * 1000 // 10 min ago
+
+  server.use(
+    rest.get('/events', (req, res, ctx) => {
+      const eventTypes = req.url.searchParams.get('eventTypes') ?? ''
+      const isNoteQuery = eventTypes === 'note'
+      const isCommsQuery = eventTypes.includes('sbdSend')
+      const isLogImportantQuery = eventTypes === 'logImportant'
+      // For the logImportant query, the useEvents hook recursive backfill makes
+      // a second request with `to` set just before the oldest burst event.
+      // Return empty for that backfill page so the loop terminates cleanly.
+      const toParam = parseInt(req.url.searchParams.get('to') ?? '0', 10)
+      const burstWindowStart = missionStartedTime - 10 * 1000
+      if (isLogImportantQuery && toParam < burstWindowStart) {
+        return res(ctx.status(200), ctx.json({ result: [] }))
+      }
+
+      const afterMissionDirective = {
+        data: 'load Transport/keepstation.tl;set keepstation.MissionTimeout 1 h;run',
+        unixTime: sentTime,
+        eventId: 501,
+        eventType: 'run',
+        text: null,
+        note: null,
+        user: 'Monique Messié',
+      }
+      // Burst in newest-first order (ascending:'n') — run, set params, load.
+      const commandExecBurst = [
+        {
+          eventId: 603,
+          eventType: 'logImportant',
+          unixTime: missionStartedTime - 3000,
+          text: 'got command run',
+          component: 'CommandExec',
+          note: null,
+          user: null,
+        },
+        {
+          eventId: 602,
+          eventType: 'logImportant',
+          unixTime: missionStartedTime - 4000,
+          // Directive says "1 h"; burst says "1 hour" — normalizer aligns them.
+          text: 'got command set keepstation.MissionTimeout 1 hour',
+          component: 'CommandExec',
+          note: null,
+          user: null,
+        },
+        {
+          eventId: 601,
+          eventType: 'logImportant',
+          unixTime: missionStartedTime - 5000,
+          text: 'got command load ./Missions/Transport/keepstation.tl',
+          component: 'CommandExec',
+          note: null,
+          user: null,
+        },
+      ]
+
+      return res(
+        ctx.status(200),
+        ctx.json({
+          result: isNoteQuery
+            ? []
+            : isCommsQuery
+            ? []
+            : isLogImportantQuery
+            ? commandExecBurst
+            : [afterMissionDirective],
+        })
+      )
+    }),
+    rest.get('/events/mission-started', (_req, res, ctx) =>
+      res(
+        ctx.status(200),
+        ctx.json({
+          result: [
+            {
+              eventId: 701,
+              eventType: 'missionStarted',
+              vehicleName: 'example',
+              unixTime: missionStartedTime,
+              isoTime: new Date(missionStartedTime).toISOString(),
+              fix: { latitude: 0, longitude: 0 },
+              state: 1,
+              dataLen: 0,
+              refId: 0,
+              index: 0,
+              component: '',
+              text: 'Started mission keepstation',
+            },
+          ],
+        })
+      )
+    )
+  )
+
+  render(
+    <MockProviders queryClient={new QueryClient()}>
+      <ScheduleSection
+        {...props}
+        currentDeploymentId={1}
+        deploymentStartTime={deploymentStart}
+      />
+    </MockProviders>
+  )
+
+  // Poll until commandExec data has loaded and the directive is promoted.
+  // (A synthetic "Unknown" row may appear briefly before the query resolves.)
+  await waitFor(() => {
+    expect(screen.getByText(/Ended:\s*TBD/i)).toBeInTheDocument()
+    expect(screen.queryByText('Unknown')).not.toBeInTheDocument()
+    expect(screen.getByText('Monique Messié')).toBeInTheDocument()
+  })
+})
