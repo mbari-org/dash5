@@ -429,8 +429,9 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
   // Used to match "after mission" directives that have no predefined scheduled time.
   const currentMissionStartedAt = missionTimeline[0]?.startedAt
 
-  // Poll every 5 s until a complete burst (load line present) is available.
-  // SupportedQueryOptions.refetchInterval is number | false, so we track this in state.
+  // Poll every 5 s until a complete CommandExec burst (load + run lines present)
+  // is available. SupportedQueryOptions.refetchInterval is number | false, so
+  // we track this in state.
   const [commandExecPolling, setCommandExecPolling] = useState(true)
   useEffect(() => {
     setCommandExecPolling(true)
@@ -452,14 +453,43 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
     }
   )
 
-  // Stop polling once a complete CommandExec burst (load line present) is available.
+  // Returns CommandExec event texts that belong to the pre-start burst.
+  // Uses startedAt + 5 s to tolerate slight clock skew between got command run
+  // and the missionStarted event. Both polling and matching use this helper so
+  // their filters stay in sync.
+  const commandExecTextsBeforeStart = (
+    startedAt: number | null | undefined
+  ): string[] =>
+    (commandExecResponse.data ?? [])
+      .filter(
+        (e) =>
+          e.component === 'CommandExec' &&
+          (e.unixTime ?? 0) <= (startedAt ?? 0) + 5000
+      )
+      .map((e) => e.text ?? '')
+
+  // Stop polling once a complete CommandExec burst for the current mission is available.
+  // Check the burst path against the running mission so an older burst in the
+  // 120 s window does not stop polling before the real burst arrives.
   useEffect(() => {
     if (!commandExecPolling) return
-    const texts = (commandExecResponse.data ?? [])
-      .filter((e) => e.component === 'CommandExec')
-      .map((e) => e.text ?? '')
-    if (parseCommandExecLoad(texts) !== null) setCommandExecPolling(false)
-  }, [commandExecResponse.data, commandExecPolling])
+    const burst = parseCommandExecLoad(
+      commandExecTextsBeforeStart(currentMissionStartedAt)
+    )
+    if (
+      burst !== null &&
+      missionKeysMatch(
+        normalizeMissionPath(burst.missionPath),
+        missionTimeline[0]?.name ?? ''
+      )
+    )
+      setCommandExecPolling(false)
+  }, [
+    commandExecResponse.data,
+    commandExecPolling,
+    currentMissionStartedAt,
+    missionTimeline,
+  ])
 
   const missions: CommandStatusItem[] = useMemo(() => {
     let items: CommandStatusItem[]
@@ -785,17 +815,9 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
             } else {
               // Last resort: match via CommandExec logImportant burst.
               // Covers "after mission" directives with no predefined scheduled time.
-              // Keep only CommandExec events at or before mission start.
-              // Post-start rows sort first (newest-first) and must not
-              // contaminate the burst; non-CommandExec logImportant text
-              // could contain "got command load" by coincidence.
-              const commandExecTexts = (commandExecResponse.data ?? [])
-                .filter(
-                  (e) =>
-                    e.component === 'CommandExec' &&
-                    (e.unixTime ?? 0) <= (currentMissionEntry.startedAt ?? 0)
-                )
-                .map((e) => e.text ?? '')
+              const commandExecTexts = commandExecTextsBeforeStart(
+                currentMissionEntry.startedAt
+              )
               const commandExec = parseCommandExecLoad(commandExecTexts)
               // Guard: burst must refer to the same mission that actually started.
               // If the wrong load line was chosen the missionPath would diverge.
@@ -805,66 +827,74 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
                   normalizeMissionPath(commandExec.missionPath),
                   currentMissionPath
                 )
-                  ? enriched.reduce((bestIdx, item, idx) => {
-                      // Allow TBD, pending, and completed candidates.
-                      // Completed directives from the previous interval are
-                      // exactly the "after mission" case this fallback recovers.
-                      if (
-                        item.status !== 'TBD' &&
-                        item.status !== 'pending' &&
-                        item.status !== 'completed'
-                      )
-                        return bestIdx
-                      if (!isMissionCommand(item.event.data, item.event.text))
-                        return bestIdx
-                      // Skip directives with an explicit scheduled time —
-                      // matchingMissionIndex handles those.
-                      if (
-                        parseScheduledUnixTime(
-                          item.event.data,
+                  ? enriched.reduce<{ idx: number; score: number }>(
+                      (best, item, idx) => {
+                        // Allow TBD, pending, and completed candidates.
+                        // Completed directives from the previous interval are
+                        // exactly the "after mission" case this fallback recovers.
+                        if (
+                          item.status !== 'TBD' &&
+                          item.status !== 'pending' &&
+                          item.status !== 'completed'
+                        )
+                          return best
+                        if (!isMissionCommand(item.event.data, item.event.text))
+                          return best
+                        // Skip directives with an explicit scheduled time —
+                        // matchingMissionIndex handles those.
+                        if (
+                          parseScheduledUnixTime(
+                            item.event.data,
+                            item.event.text
+                          ) != null
+                        )
+                          return best
+                        // Bound to the interval preceding this mission: after the
+                        // previous mission started (or deployment start) and before
+                        // the current mission started. Prevents completed directives
+                        // from earlier runs of the same mission being re-promoted.
+                        const prevIntervalStart =
+                          missionTimeline[1]?.startedAt ??
+                          deploymentStartTime ??
+                          0
+                        if ((item.event.unixTime ?? 0) < prevIntervalStart)
+                          return best
+                        if (
+                          currentMissionEntry.startedAt != null &&
+                          (item.event.unixTime ?? 0) >=
+                            currentMissionEntry.startedAt
+                        )
+                          return best
+                        const fromDataPath = missionPathFromEventData(
+                          item.event.data
+                        )
+                        const fromTextPath = missionPathFromEventData(
                           item.event.text
-                        ) != null
-                      )
-                        return bestIdx
-                      // Skip stale orphans from before this deployment.
-                      if (
-                        (item.event.unixTime ?? 0) < (deploymentStartTime ?? 0)
-                      )
-                        return bestIdx
-                      const fromDataPath = missionPathFromEventData(
-                        item.event.data
-                      )
-                      const fromTextPath = missionPathFromEventData(
-                        item.event.text
-                      )
-                      const normalizedExecPath = normalizeMissionPath(
-                        commandExec.missionPath
-                      )
-                      if (
-                        !missionKeysMatch(fromDataPath, normalizedExecPath) &&
-                        !missionKeysMatch(fromTextPath, normalizedExecPath)
-                      )
-                        return bestIdx
-                      const score = scoreDirectiveMatch(
-                        item.event.data ?? item.event.text ?? '',
-                        commandExec
-                      )
-                      if (score === 0) return bestIdx
-                      if (bestIdx === -1) return idx
-                      const bestScore = scoreDirectiveMatch(
-                        enriched[bestIdx].event.data ??
-                          enriched[bestIdx].event.text ??
-                          '',
-                        commandExec
-                      )
-                      // Higher score wins; ties broken by most recently sent.
-                      if (score > bestScore) return idx
-                      if (score < bestScore) return bestIdx
-                      return (item.event.unixTime ?? 0) >
-                        (enriched[bestIdx].event.unixTime ?? 0)
-                        ? idx
-                        : bestIdx
-                    }, -1)
+                        )
+                        const normalizedExecPath = normalizeMissionPath(
+                          commandExec.missionPath
+                        )
+                        if (
+                          !missionKeysMatch(fromDataPath, normalizedExecPath) &&
+                          !missionKeysMatch(fromTextPath, normalizedExecPath)
+                        )
+                          return best
+                        const score = scoreDirectiveMatch(
+                          item.event.data ?? item.event.text ?? '',
+                          commandExec
+                        )
+                        if (score === 0) return best
+                        // Higher score wins; ties broken by most recently sent.
+                        if (best.idx === -1 || score > best.score)
+                          return { idx, score }
+                        if (score < best.score) return best
+                        return (item.event.unixTime ?? 0) >
+                          (enriched[best.idx].event.unixTime ?? 0)
+                          ? { idx, score }
+                          : best
+                      },
+                      { idx: -1, score: 0 }
+                    ).idx
                   : -1
 
               if (commandExecMatchIdx >= 0) {

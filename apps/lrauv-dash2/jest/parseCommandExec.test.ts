@@ -33,9 +33,18 @@ describe('parseCommandExecLoad', () => {
 
   it('handles load path without ./Missions/ prefix', () => {
     const result = parseCommandExecLoad([
+      'got command run',
       'got command load Transport/keepstation.tl',
     ])
     expect(result?.missionPath).toBe('Transport/keepstation.tl')
+  })
+
+  it('returns null when load has no matching run (aborted load)', () => {
+    expect(
+      parseCommandExecLoad([
+        'got command load ./Missions/Transport/keepstation.tl',
+      ])
+    ).toBeNull()
   })
 
   it('uses the most recent load line when an abort happened (newest-first API order)', () => {

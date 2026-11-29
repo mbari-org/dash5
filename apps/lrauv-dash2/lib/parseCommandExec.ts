@@ -41,6 +41,11 @@ export function parseCommandExecLoad(texts: string[]): CommandExecLoad | null {
   const loadIdx = texts.findIndex((t) => t?.startsWith('got command load '))
   if (loadIdx < 0) return null
 
+  // In newest-first order, run comes before load (lower index).
+  // No run, or run after load, means the load was aborted — reject.
+  const runIdx = texts.findIndex((t) => t?.trim() === 'got command run')
+  if (runIdx < 0 || runIdx >= loadIdx) return null
+
   const pathMatch = texts[loadIdx].match(
     /^got command load (?:\.\/Missions\/)?(.+)$/
   )
@@ -49,9 +54,10 @@ export function parseCommandExecLoad(texts: string[]): CommandExecLoad | null {
   const missionPath = pathMatch[1]
   const params = new Map<string, string>()
   // Collect only set lines that are newer than the load (indices before loadIdx).
+  // Keep the first (newest) value for each param — do not overwrite with older ones.
   for (let i = 0; i < loadIdx; i++) {
     const parsed = parseSetText(texts[i])
-    if (parsed) params.set(parsed[0], parsed[1])
+    if (parsed && !params.has(parsed[0])) params.set(parsed[0], parsed[1])
   }
 
   return { missionPath, params }
@@ -60,9 +66,10 @@ export function parseCommandExecLoad(texts: string[]): CommandExecLoad | null {
 // Strip multi-SBD chunk framing and return the payload ready for param parsing.
 // Input:  'sched 20250616T0415 "load ...;set keepstation.Speed 1 m/s;run" 41tnk 1 6'
 // Output: 'load ...;set keepstation.Speed 1 m/s;run'
+// The '}?' in the timestamp pattern handles a legacy YYYYMMDD}THHMM format.
 const extractDirectivePayload = (data: string): string => {
   const cleaned = data
-    .replace(/^sched\s+(?:\d{8}T\d{2,4}|asap)?\s*/i, '')
+    .replace(/^sched\s+(?:\d{8}}?T\d{2,4}|asap)?\s*/i, '')
     .trim()
   const quoted = cleaned.match(/^"([\s\S]*)"/)
   return quoted ? quoted[1].trim() : cleaned
@@ -100,7 +107,9 @@ export function scoreDirectiveMatch(
   const directiveParams = parseDirectiveParams(directiveData)
   // Both bare (no params on either side) — path match is enough.
   if (commandExec.params.size === 0 && directiveParams.size === 0) return 1
-  // If only one side has params, we can't verify a match — too risky to promote.
+  // If only one side has params, skip — a bare directive against a parameterized
+  // burst (or vice versa) is indistinguishable from a stale orphan. The directive
+  // falls through to synthetic injection instead.
   if (commandExec.params.size === 0 || directiveParams.size === 0) return 0
 
   let score = 0
