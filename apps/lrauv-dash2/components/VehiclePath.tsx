@@ -452,11 +452,13 @@ const VehiclePath: React.FC<VehiclePathProps> = ({
           }
         }
       } else {
-        // First load only. Each new GPS point would otherwise re-dispatch
-        // sharedPath and zoom the overview map out on every background refresh.
+        // Lock in only after a usable bounds (2+ points). A single-point
+        // first response would leave the vehicle unfittable otherwise.
         if (!hasInitialGroupFit.current) {
           dispatch({ type: 'append', coords: { [name]: fitPositions } })
-          hasInitialGroupFit.current = true
+          if (fitPositions.length > 1) {
+            hasInitialGroupFit.current = true
+          }
         }
         fitRef.current = fitPositionsAsString
       }
