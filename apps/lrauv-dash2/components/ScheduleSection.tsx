@@ -428,6 +428,14 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
   // Fetch CommandExec logImportant events just before the current mission started.
   // Used to match "after mission" directives that have no predefined scheduled time.
   const currentMissionStartedAt = missionTimeline[0]?.startedAt
+
+  // Poll every 5 s until a complete burst (load line present) is available.
+  // SupportedQueryOptions.refetchInterval is number | false, so we track this in state.
+  const [commandExecPolling, setCommandExecPolling] = useState(true)
+  useEffect(() => {
+    setCommandExecPolling(true)
+  }, [currentMissionStartedAt])
+
   const commandExecResponse = useEvents(
     {
       vehicles: [vehicleName],
@@ -440,12 +448,18 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
     {
       enabled: !!currentMissionStartedAt,
       staleTime: 60 * 1000,
-      // Poll every 5 s until CommandExec data arrives — the burst may not be
-      // indexed yet when currentMissionStartedAt first becomes available.
-      refetchInterval: (data: EventInfo[] | undefined) =>
-        (data ?? []).some((e) => e.component === 'CommandExec') ? false : 5000,
+      refetchInterval: commandExecPolling ? 5000 : false,
     }
   )
+
+  // Stop polling once a complete CommandExec burst (load line present) is available.
+  useEffect(() => {
+    if (!commandExecPolling) return
+    const texts = (commandExecResponse.data ?? [])
+      .filter((e) => e.component === 'CommandExec')
+      .map((e) => e.text ?? '')
+    if (parseCommandExecLoad(texts) !== null) setCommandExecPolling(false)
+  }, [commandExecResponse.data, commandExecPolling])
 
   const missions: CommandStatusItem[] = useMemo(() => {
     let items: CommandStatusItem[]
