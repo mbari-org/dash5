@@ -170,7 +170,7 @@ Wait until the terminal prints:
 
 Then open `http://localhost:3000` in your browser.
 
-> **Note:** The app proxies API calls to the TethysDash staging server. Ask Emme or the team for the correct `.env.local` file if the app shows connection errors on startup.
+> **Note:** The app proxies API calls to the TethysDash production server (`okeanids.mbari.org`) — not a separate staging instance. Ask Emme or the team for the correct `.env.local` file if the app shows connection errors on startup.
 
 ---
 
@@ -263,7 +263,7 @@ A few things to internalize early:
 - **2-space indentation, single quotes, no semicolons.** The linter (ESLint + Prettier) will enforce this automatically.
 - **Functional components only.** No class components. Use hooks (`useState`, `useCallback`, `useMemo`, `useContext`, etc.).
 - **Import order:** React → third-party libraries → local modules. Group by blank lines.
-- **Test file naming:** `ComponentName.test.tsx`. For `apps/lrauv-dash2`, test files always live in `apps/lrauv-dash2/jest/` — never alongside the component in `components/`. For shared packages (`react-ui`, `api-client`, `utils`), place tests next to the source file.
+- **Test file naming:** `ComponentName.test.tsx`. For `apps/lrauv-dash2`, new tests go in `apps/lrauv-dash2/jest/`. The Jest config also discovers tests under `components/` and `lib/` for existing legacy tests — do not move those without updating the config. For shared packages (`react-ui`, `api-client`, `utils`), place tests next to the source file.
 - **Avoid obvious comments.** Comments should explain _why_, not _what_. Don't narrate the code.
 - **Error handling:** use `try/catch` or the project's `tryCatch` helper from `@mbari/utils`.
 

@@ -57,16 +57,12 @@ git push
 
 # 2. Tag and publish the :production image
 yarn version:patch
-```
 
-`yarn version:patch` pushes a git tag and returns immediately. CI then builds and publishes the `:production` image asynchronously. **Wait for the release workflow to finish in GitHub Actions before continuing.** Pulling before CI completes will pull the previous image.
-
-```bash
-# 3. Pull and restart on tethysdash2 (only after CI workflow completes)
+# 3. Pull and restart on tethysdash2
 docker compose pull dash5-production && docker compose up -d dash5-production
 ```
 
-Step 3 must be run on the `tethysdash2` server. If you do not have SSH access, ask Carlos R.
+Step 3 must be run on the `tethysdash2` server. The compose file lives only on that server — it is not in this repo. If you do not have SSH access or edit permissions on the server, ask Carlos R. to run step 3.
 
 ---
 
@@ -82,20 +78,11 @@ Whenever Carlos deploys a new version of TethysDash (to `tethysdash2` or `okeani
 
 ### Get the new spec
 
-Fetch the spec from the server that was actually updated — not always from `okeanids`:
-
 ```bash
-# Production update (okeanids)
 curl https://okeanids.mbari.org/TethysDash/q/openapi?format=json > /tmp/tethysdash-openapi.json
-
-# Staging-only update (tethysdash2) — replace <host> with the tethysdash2 hostname
-curl http://<tethysdash2-host>/TethysDash/q/openapi?format=json > /tmp/tethysdash-openapi.json
 ```
 
-Or browse interactively — use the Swagger UI on the server that was updated:
-
-- Production: https://okeanids.mbari.org/TethysDash/q/swagger-ui/
-- Staging: same path on the tethysdash2 host
+Or browse interactively at: https://okeanids.mbari.org/TethysDash/q/swagger-ui/
 
 ### What to check
 
@@ -127,48 +114,39 @@ Past TethysDash updates have silently removed query params that Dash5 was sendin
 
 ### Staging rollback
 
-Each staging deploy publishes a versioned tag (`:staging-X.Y.Z`) alongside `:staging`. To roll back:
+Each staging deploy publishes a versioned tag (`:staging-X.Y.Z`) alongside `:staging`. To roll back, update the `dash5` service on `tethysdash2` to use the previous versioned tag:
 
 ```bash
-# On tethysdash2 — edit docker-compose.yml to pin the previous :staging-X.Y.Z tag
+# On tethysdash2 — edit the compose file to pin the image to the previous :staging-X.Y.Z tag,
+# then restart the service
 docker compose up -d dash5
 ```
 
-Then revert or fix on `develop` and redeploy (`yarn version:patch`). Once the fixed image has been published by CI, **restore the image in `docker-compose.yml` to `:staging`** and restart the service so Watchtower resumes auto-updates:
+The compose file lives only on `tethysdash2` — it is not in this repo. If you do not have SSH access or edit permissions, ask Carlos R. to make the change.
 
-```bash
-# On tethysdash2 — after the fix is published, restore the rolling tag
-# Edit docker-compose.yml: image back to mbari/lrauv-dash-5:staging
-docker compose up -d dash5
-```
+Then revert or fix on `develop` and redeploy normally.
 
 ### Production mirror rollback
 
-Production only ever publishes `:production` — there is no versioned production tag. To roll back, find the previous image digest in the registry history and pin the service to that digest in `docker-compose.yml` on `tethysdash2`, then `docker compose up -d dash5-production`. CI publishes to both Docker Hub (`mbari/lrauv-dash-5`) and GHCR (`ghcr.io/mbari-org/lrauv-dash-5`) — check which registry your `docker-compose.yml` references. Coordinate with Carlos R. for server access.
+Production only ever publishes `:production` — there is no versioned production tag. To roll back, find the previous image digest in the registry history (Docker Hub: `mbari/lrauv-dash-5`, or GHCR: `ghcr.io/mbari-org/lrauv-dash-5`) and pin the service to that digest in the compose file on `tethysdash2`, then `docker compose up -d dash5-production`. The compose file lives only on `tethysdash2` — it is not in this repo. If you do not have SSH access or edit permissions, ask Carlos R. to make the change.
 
 ---
 
 ## Environment Variables
 
-### Local development
-
-For local development, copy `apps/lrauv-dash2/.env.example` to `apps/lrauv-dash2/.env.local` and fill in the values. Ask Emme for the correct values if the app shows connection errors on startup. This file is not committed to the repo.
+The app reads configuration from `apps/lrauv-dash2/.env.local`. This file is not committed to the repo. Ask Emme for the current `.env.local` for each environment.
 
 Key variables (see `apps/lrauv-dash2/.env.example` for the full template):
 
-| Variable                          | Purpose                                 |
-| --------------------------------- | --------------------------------------- |
-| `NEXT_PUBLIC_API_HOST`            | Widget data host (vehicle diagram JSON) |
-| `NEXT_PUBLIC_BASE_URL`            | TethysDash API base URL                 |
-| `NEXT_PUBLIC_ODSS2BASE_URL`       | ODSS2 API base URL                      |
-| `NEXT_PUBLIC_WEBSOCKET_URL`       | WebSocket URL for live vehicle events   |
-| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Google Maps tile key                    |
-| `NEXT_PUBLIC_ESRI_API_KEY`        | ESRI tile key                           |
-| `API_TIMEOUT`                     | Axios request timeout in milliseconds   |
-
-### Deployed environments
-
-`NEXT_PUBLIC_*` variables are baked into the static bundle at CI build time — they are supplied via GitHub Actions secrets and variables during `yarn build`, not read from a file at runtime. The Docker image serves a static export via nginx. Editing `.env.local` on a server has no effect on a deployed image. To change a deployed URL or API key, update the corresponding GitHub Actions secret/variable and cut a new release.
+| Variable                          | Purpose                                                                           |
+| --------------------------------- | --------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_API_HOST`            | Widget data host (vehicle diagram JSON)                                           |
+| `NEXT_PUBLIC_BASE_URL`            | TethysDash API base URL                                                           |
+| `NEXT_PUBLIC_ODSS2BASE_URL`       | ODSS2 API base URL                                                                |
+| `NEXT_PUBLIC_WEBSOCKET_URL`       | WebSocket URL for live vehicle events                                             |
+| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Google Maps tile key                                                              |
+| `NEXT_PUBLIC_ESRI_API_KEY`        | ESRI tile key                                                                     |
+| `API_TIMEOUT`                     | Optional local override for Axios request timeout in milliseconds (default: 5000) |
 
 ---
 
