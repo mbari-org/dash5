@@ -85,6 +85,7 @@ export const PlatformPath: React.FC<PlatformPathProps> = ({
     {
       enabled: false,
       staleTime: Infinity,
+      cacheTime: Infinity,
       initialData: () =>
         queryClient.getQueryData<PlatformPosition[]>(xeventBufferKey),
     }

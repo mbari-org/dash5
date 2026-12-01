@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom'
 import React from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from 'react-query'
 
@@ -62,6 +62,7 @@ jest.mock('../components/MapCameraContext', () => ({
 }))
 
 import { PlatformsListModal } from '../components/PlatformsListModal'
+import { XEVENT_BUFFER_KEY } from '../lib/useWebSocketListeners'
 
 const paragon = {
   _id: 'plat-paragon',
@@ -475,6 +476,48 @@ describe('PlatformsListModal fly-to', () => {
     )
 
     // Button should be enabled — toggle-on success cleared the stale no-position flag.
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Center map on R/V Paragon' })
+      ).not.toHaveAttribute('aria-disabled', 'true')
+    })
+  })
+
+  it('re-enables Center Map button when XEvent buffer fills after HTTP returns empty', async () => {
+    // Position fetch returns empty — clicking Center Map button disables it.
+    mockGetPlatformPositions.mockResolvedValue({ positions: [] })
+    const client = createClient()
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <PlatformsListModal onClose={jest.fn()} />
+      </QueryClientProvider>
+    )
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Center map on R/V Paragon' })
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'No position available' })
+      ).toHaveAttribute('aria-disabled', 'true')
+    })
+
+    // XEvent arrives and writes a live position to the buffer.
+    act(() => {
+      client.setQueryData(
+        ['trackdb', XEVENT_BUFFER_KEY, 'plat-paragon'],
+        [{ timeMs: 1700000060000, lat: 36.8, lon: -122.1 }]
+      )
+    })
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <PlatformsListModal onClose={jest.fn()} />
+      </QueryClientProvider>
+    )
+
+    // Button re-enabled — XEvent buffer provided a valid position.
     await waitFor(() => {
       expect(
         screen.getByRole('button', { name: 'Center map on R/V Paragon' })

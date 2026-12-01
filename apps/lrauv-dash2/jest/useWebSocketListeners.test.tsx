@@ -380,6 +380,70 @@ describe('useTethysSubscription', () => {
     expect(state?.isInvalidated).toBe(false)
   })
 
+  test('XEvent with non-finite lat/lon is dropped before buffer write', () => {
+    const queryClient = new QueryClient()
+    const platformKey = [
+      'trackdb',
+      'platforms',
+      'plat-nan',
+      'positions',
+      20,
+      undefined,
+      undefined,
+    ]
+    queryClient.setQueryData(platformKey, {
+      platformId: 'plat-nan',
+      platformName: 'nan_ship',
+      positions: [],
+    })
+
+    const Wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <TethysApiContext.Provider
+          value={
+            {
+              token: 'test-token-123',
+              profile: {
+                email: 'user@mbari.org',
+                firstName: 'T',
+                lastName: 'U',
+              },
+              axiosInstance: {} as any,
+            } as any
+          }
+        >
+          {children}
+        </TethysApiContext.Provider>
+      </QueryClientProvider>
+    )
+    Wrapper.displayName = 'TestWrapper'
+
+    render(<Probe />, { wrapper: Wrapper })
+    const ws = MockWebSocket.instances[0]
+    ws.onopen?.()
+
+    act(() => {
+      ws.onmessage?.({
+        data: JSON.stringify({
+          eventName: 'XEvent',
+          appName: 'odss2dash',
+          payload: {
+            assetId: 'plat-nan',
+            position: { timeMs: 1700000060000, lat: NaN, lon: -122.1 },
+          },
+        }),
+      } as MessageEvent)
+    })
+
+    // NaN lat — buffer must NOT be written
+    const buffer = queryClient.getQueryData([
+      'trackdb',
+      XEVENT_BUFFER_KEY,
+      'plat-nan',
+    ])
+    expect(buffer).toBeUndefined()
+  })
+
   test('matches XEvent by assetId and writes to XEVENT_BUFFER_KEY', () => {
     const queryClient = new QueryClient()
     const platformKey = [
@@ -535,6 +599,230 @@ describe('useTethysSubscription', () => {
     ])
     expect(buffer).toHaveLength(1)
     expect(buffer?.[0].timeMs).toBe(1700000060000)
+  })
+
+  test('falls back to name matching when assetId is present but does not match query key', () => {
+    const queryClient = new QueryClient()
+    const platformKey = [
+      'trackdb',
+      'platforms',
+      'platform-abc',
+      'positions',
+      20,
+      undefined,
+      undefined,
+    ]
+    queryClient.setQueryData(platformKey, {
+      platformId: 'platform-abc',
+      platformName: 'rcsn_sim',
+      positions: [{ timeMs: 1700000000000, lat: 36.6, lon: -122.0 }],
+    })
+
+    const Wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <TethysApiContext.Provider
+          value={
+            {
+              token: 'test-token-123',
+              profile: {
+                email: 'user@mbari.org',
+                firstName: 'T',
+                lastName: 'U',
+              },
+              axiosInstance: {} as any,
+            } as any
+          }
+        >
+          {children}
+        </TethysApiContext.Provider>
+      </QueryClientProvider>
+    )
+    Wrapper.displayName = 'TestWrapper'
+
+    render(<Probe />, { wrapper: Wrapper })
+    const ws = MockWebSocket.instances[0]
+    ws.onopen?.()
+
+    act(() => {
+      ws.onmessage?.({
+        data: JSON.stringify({
+          eventName: 'XEvent',
+          appName: 'odss2dash',
+          payload: {
+            // ID present but does not match — should still match via name fallback
+            assetId: 'unknown-id',
+            assetName: 'rcsn_sim',
+            position: { timeMs: 1700000060000, lat: 36.7, lon: -122.1 },
+          },
+        }),
+      } as MessageEvent)
+    })
+
+    // Main cache should also be updated via name fallback
+    const updated = queryClient.getQueryData<{
+      positions: { timeMs: number }[]
+    }>(platformKey)
+    expect(updated?.positions).toHaveLength(2)
+
+    const buffer = queryClient.getQueryData<{ timeMs: number }[]>([
+      'trackdb',
+      XEVENT_BUFFER_KEY,
+      'platform-abc',
+    ])
+    expect(buffer).toHaveLength(1)
+    expect(buffer?.[0].timeMs).toBe(1700000060000)
+  })
+
+  test('name-only XEvent against pending query does not write buffer (assetId path required for pending)', () => {
+    const queryClient = new QueryClient()
+    // Seed a pending query (no data) — platform-pending has no cached response
+    const platformKey = [
+      'trackdb',
+      'platforms',
+      'platform-pending',
+      'positions',
+      20,
+      undefined,
+      undefined,
+    ]
+    queryClient.prefetchQuery(
+      platformKey,
+      () => new Promise<GetPlatformPositionsResponse>(() => {})
+    )
+
+    const Wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <TethysApiContext.Provider
+          value={
+            {
+              token: 'test-token-123',
+              profile: {
+                email: 'user@mbari.org',
+                firstName: 'T',
+                lastName: 'U',
+              },
+              axiosInstance: {} as any,
+            } as any
+          }
+        >
+          {children}
+        </TethysApiContext.Provider>
+      </QueryClientProvider>
+    )
+    Wrapper.displayName = 'TestWrapper'
+
+    render(<Probe />, { wrapper: Wrapper })
+    const ws = MockWebSocket.instances[0]
+    ws.onopen?.()
+
+    act(() => {
+      ws.onmessage?.({
+        data: JSON.stringify({
+          eventName: 'XEvent',
+          appName: 'odss2dash',
+          payload: {
+            // Name-only event — no assetId — cannot match pending query
+            assetName: 'pending_ship',
+            position: { timeMs: 1700000060000, lat: 36.7, lon: -122.1 },
+          },
+        }),
+      } as MessageEvent)
+    })
+
+    // Buffer not written — name fallback requires existing cache data
+    const buffer = queryClient.getQueryData([
+      'trackdb',
+      XEVENT_BUFFER_KEY,
+      'platform-pending',
+    ])
+    expect(buffer).toBeUndefined()
+  })
+
+  test('anyIdMatch guard: ID matches platform B, name matches platform A — A is not updated', () => {
+    const queryClient = new QueryClient()
+
+    // Platform A — name match target
+    const keyA = [
+      'trackdb',
+      'platforms',
+      'platform-a',
+      'positions',
+      20,
+      undefined,
+      undefined,
+    ]
+    queryClient.setQueryData(keyA, {
+      platformId: 'platform-a',
+      platformName: 'target_ship',
+      positions: [{ timeMs: 1700000000000, lat: 36.6, lon: -122.0 }],
+    })
+
+    // Platform B — assetId match target
+    const keyB = [
+      'trackdb',
+      'platforms',
+      'platform-b',
+      'positions',
+      20,
+      undefined,
+      undefined,
+    ]
+    queryClient.setQueryData(keyB, {
+      platformId: 'platform-b',
+      platformName: 'other_ship',
+      positions: [{ timeMs: 1700000000000, lat: 37.0, lon: -123.0 }],
+    })
+
+    const Wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <TethysApiContext.Provider
+          value={
+            {
+              token: 'test-token-123',
+              profile: {
+                email: 'user@mbari.org',
+                firstName: 'T',
+                lastName: 'U',
+              },
+              axiosInstance: {} as any,
+            } as any
+          }
+        >
+          {children}
+        </TethysApiContext.Provider>
+      </QueryClientProvider>
+    )
+    Wrapper.displayName = 'TestWrapper'
+
+    render(<Probe />, { wrapper: Wrapper })
+    const ws = MockWebSocket.instances[0]
+    ws.onopen?.()
+
+    act(() => {
+      ws.onmessage?.({
+        data: JSON.stringify({
+          eventName: 'XEvent',
+          appName: 'odss2dash',
+          payload: {
+            assetId: 'platform-b', // matches B by ID
+            assetName: 'target_ship', // matches A by name — should NOT update A
+            position: { timeMs: 1700000060000, lat: 36.7, lon: -122.1 },
+          },
+        }),
+      } as MessageEvent)
+    })
+
+    // Platform B updated (ID match)
+    const updatedB = queryClient.getQueryData<{
+      positions: { timeMs: number }[]
+    }>(keyB)
+    expect(updatedB?.positions).toHaveLength(2)
+
+    // Platform A NOT updated (name suppressed by anyIdMatch guard)
+    const updatedA = queryClient.getQueryData<{
+      positions: { timeMs: number }[]
+    }>(keyA)
+    expect(updatedA?.positions).toHaveLength(1)
   })
 
   describe('appendCappedPositions', () => {

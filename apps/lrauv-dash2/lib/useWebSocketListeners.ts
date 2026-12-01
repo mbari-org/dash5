@@ -116,13 +116,29 @@ export const useTethysSubscription = () => {
         const pos = data.payload?.position
         const assetName = data.payload?.assetName
         const assetId = data.payload?.assetId
-        if (pos && (assetName || assetId)) {
+        if (
+          pos &&
+          Number.isFinite(pos.lat) &&
+          Number.isFinite(pos.lon) &&
+          (assetName || assetId)
+        ) {
           // Narrow to position queries only.
           const allPlatformQueries =
             queryClient.getQueriesData<GetPlatformPositionsResponse>([
               'trackdb',
               'platforms',
             ])
+
+          // Pre-scan: check if assetId matches any position query key so the
+          // name fallback is only used when no ID match exists anywhere.
+          // This prevents updating two platforms on one event when assetId
+          // matches platform B while assetName matches platform A.
+          const anyIdMatch = assetId
+            ? allPlatformQueries.some(
+                ([key]) => key[3] === 'positions' && key[2] === assetId
+              )
+            : false
+
           // Collect matched platformIds and max cap so the buffer is written
           // once per platform — avoids duplicates when both positions/20 and
           // positions/1 keys exist (track + Center Map prefetch).
@@ -133,12 +149,18 @@ export const useTethysSubscription = () => {
             const queryPlatformId = key[2] as string
             const cap = (key[4] as number | undefined) ?? 20
 
-            // Match by id when present; name fallback only when assetId is absent.
-            const idMatch = assetId && queryPlatformId === assetId
+            // ID match takes priority; name is a fallback only when no
+            // position query matched the assetId (avoids cross-platform updates).
+            // Note: name fallback requires a cached response (existing) because
+            // the platform name is not in the query key. A name-only XEvent
+            // arriving before the first HTTP response will be missed for that
+            // query; the buffer-by-id path remains correct when assetId is set.
+            const idMatch = !!(assetId && queryPlatformId === assetId)
             const nameMatch =
-              !assetId &&
-              assetName &&
-              existing &&
+              !anyIdMatch &&
+              !idMatch &&
+              !!assetName &&
+              !!existing &&
               existing.platformName === assetName
             if (!idMatch && !nameMatch) continue
 
@@ -161,7 +183,7 @@ export const useTethysSubscription = () => {
           bufferUpdates.forEach((cap, platformId) => {
             queryClient.setQueryData<PlatformPosition[]>(
               ['trackdb', XEVENT_BUFFER_KEY, platformId],
-              (prev = []) => appendCappedPositions(prev ?? [], pos, cap)
+              (prev = []) => appendCappedPositions(prev, pos, cap)
             )
           })
 
