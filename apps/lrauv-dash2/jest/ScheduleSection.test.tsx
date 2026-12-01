@@ -118,6 +118,17 @@ const server = setupServer(
       ctx.status(200),
       ctx.json({ result: { eventTypes: 'command,run', commandStatuses: [] } })
     )
+  }),
+  rest.get('/commands/script', (req, res, ctx) => {
+    // Default handler: derive canonical ID from the path basename so tests
+    // that don't care about _vt resolution don't generate MSW noise.
+    const path = req.url.searchParams.get('path') ?? ''
+    const id =
+      path
+        .split('/')
+        .pop()
+        ?.replace(/\.(xml|tl)$/i, '') ?? 'unknown'
+    return res(ctx.status(200), ctx.json({ result: { id, scriptArgs: [] } }))
   })
 )
 
@@ -1761,7 +1772,7 @@ test('pending row shows mission ID from getScript before vehicle telemetry arriv
   // profile_station_vt.tl declares mission ID "profile_station". The pending
   // row should display "profile_station" immediately — not the filename-derived
   // "profile_station_vt" — because getScript resolves the ID at queue time.
-  // getScript is gated on a session token, so hydrate auth via /user/token.
+  // getScript works without authentication; token is optional.
   server.use(
     rest.get('/user/token', (_req, res, ctx) =>
       res(ctx.status(200), ctx.json(mockAuthResponse))
@@ -1878,12 +1889,9 @@ test('_vt command row is promoted to running when script ID matches vehicle tele
   expect(screen.queryByText('profile_station_vt')).not.toBeInTheDocument()
 })
 
-test('_vt row label shows raw filename when getScript is unavailable (no token)', async () => {
-  // No token → getScript is disabled (enabled: !!token is false).
-  // Without the _vt regex strip, the label falls back to the raw filename
-  // "profile_station_vt". This is accurate — it is the actual file name.
-  // Once a token is present and getScript resolves, the label becomes
-  // "profile_station" via scriptIdByPath.
+test('_vt row label shows raw filename when getScript endpoint fails', async () => {
+  // getScript runs without a token gate. When the endpoint returns a 500,
+  // the label falls back to the raw filename "profile_station_vt".
   server.use(
     rest.get('/events', (_req, res, ctx) =>
       res(
@@ -1905,18 +1913,17 @@ test('_vt row label shows raw filename when getScript is unavailable (no token)'
     ),
     rest.get('/events/mission-started', (_req, res, ctx) =>
       res(ctx.status(200), ctx.json({ result: [] }))
-    )
-    // No /commands/script mock — getScript must not be called without a token
+    ),
+    rest.get('/commands/script', (_req, res, ctx) => res(ctx.status(500)))
   )
 
-  // Render without a token so getScript is disabled
   render(
     <MockProviders queryClient={new QueryClient()}>
       <ScheduleSection {...props} currentDeploymentId={1} />
     </MockProviders>
   )
 
-  // Without a token, label shows the raw filename (no _vt strip)
+  // Without a successful getScript response, label shows the raw filename
   await waitFor(() => {
     expect(screen.getByText('profile_station_vt')).toBeInTheDocument()
   })

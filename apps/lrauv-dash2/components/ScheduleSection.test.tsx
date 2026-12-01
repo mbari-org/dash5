@@ -60,6 +60,15 @@ const server = setupServer(
   }),
   rest.get('/events', (_req, res, ctx) => {
     return res(ctx.status(200), ctx.json({ result: [] }))
+  }),
+  rest.get('/commands/script', (req, res, ctx) => {
+    const path = req.url.searchParams.get('path') ?? ''
+    const id =
+      path
+        .split('/')
+        .pop()
+        ?.replace(/\.(xml|tl)$/i, '') ?? 'unknown'
+    return res(ctx.status(200), ctx.json({ result: { id, scriptArgs: [] } }))
   })
 )
 

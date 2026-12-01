@@ -355,7 +355,7 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
   // Pre-fetch getScript for every mission path visible in raw events — BEFORE
   // the enrichment pass — so that missions like profile_station_vt.tl (whose
   // vehicle-reported ID is "profile_station") can be correlated by their
-  // canonical script ID rather than relying on the _vt regex alone.
+  // canonical script ID. getScript works without authentication.
   //
   // Reading from raw sources (pre-enrichment) breaks the circular dependency
   // that would exist if this block read from `results` instead.  Both the
@@ -396,8 +396,9 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
 
   const scriptIdQueries = useQueries(
     allMissionPaths.map((path) => ({
-      // Key matches useScript's shape (['commands', 'script', params]) so the
-      // cache is shared with CommandModal and useMissionData lookups.
+      // Note: useScript keys on { path, gitRef }; omitting gitRef here means
+      // cache is not shared with CommandModal. A gitRef-aware follow-up would
+      // align them and fix correlation on non-master deployment tags.
       queryKey: ['commands', 'script', { path }],
       queryFn: () =>
         scriptFetchLimiter.current(() =>
@@ -405,17 +406,26 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
             { path },
             {
               instance: axiosInstance,
-              headers: { Authorization: `Bearer ${token}` },
+              ...(token
+                ? { headers: { Authorization: `Bearer ${token}` } }
+                : {}),
             }
           )
         ),
       staleTime: Infinity, // mission definitions don't change mid-deployment
-      enabled: !!axiosInstance && !!path && !!token,
+      retry: false, // optional metadata — avoid competing with the concurrency limiter on failures
+      enabled: !!axiosInstance && !!path,
     }))
   )
 
+  // Stable key — avoids rebuilding scriptIdByPath (and re-running the heavy
+  // missions useMemo) on every render. React Query v3 returns a new array
+  // reference from useQueries each render even when data is unchanged.
+  const scriptIdsKey = scriptIdQueries.map((q) => q.data?.id ?? '').join('\0')
+
   // path → canonical mission ID
   // e.g. "Science/profile_station_vt.tl" → "profile_station"
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const scriptIdByPath = useMemo(() => {
     const map = new Map<string, string>()
     allMissionPaths.forEach((path, i) => {
@@ -423,7 +433,7 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
       if (id) map.set(path, id)
     })
     return map
-  }, [allMissionPaths, scriptIdQueries])
+  }, [allMissionPaths, scriptIdsKey])
 
   const missions: CommandStatusItem[] = useMemo(() => {
     let items: CommandStatusItem[]
@@ -488,8 +498,8 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
     }
 
     // Resolve the canonical path for missionKeysMatch comparisons.
-    // getScript works without authentication, so the canonical ID is always
-    // available. No _vt fallback needed.
+    // getScript works without authentication. Auth header is included when a
+    // token is available but the query runs regardless. No _vt fallback needed.
     const resolveFromEventField = (field: string | undefined): string => {
       const scriptId = scriptIdFromEventField(field, scriptIdByPath)
       if (scriptId) return scriptId
