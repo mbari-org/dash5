@@ -488,14 +488,12 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
     }
 
     // Resolve the canonical path for missionKeysMatch comparisons.
-    // Primary: getScript canonical ID (e.g. "profile_station" for profile_station_vt.tl).
-    // Fallback: normalized path with _vt stripped, so the path still matches
-    // vehicle telemetry that omits the suffix before getScript resolves or
-    // when no token is available.
+    // getScript works without authentication, so the canonical ID is always
+    // available. No _vt fallback needed.
     const resolveFromEventField = (field: string | undefined): string => {
       const scriptId = scriptIdFromEventField(field, scriptIdByPath)
       if (scriptId) return scriptId
-      return missionPathFromEventData(field).replace(/_vt$/i, '')
+      return missionPathFromEventData(field)
     }
 
     const enriched = items.map((item) => {
@@ -1107,8 +1105,7 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
     // 1. missionId — vehicle-reported ID from missionStarted telemetry. Most accurate.
     // 2. scriptId — ID from getScript (GET /commands/script), resolved at queue time before
     //    the vehicle reports back. Handles cases where filename ≠ mission ID (e.g. _vt files).
-    // 3. normalizeMissionName — strips _vt suffix so the label stays correct while
-    //    the getScript query is still loading or when no token is available.
+    // 3. normalizeMissionName — general name normalization fallback.
     // 4. missionNameFromEventData — filename without path/extension. General fallback.
     // 5. parsedMissionName — last resort for edge cases.
     // Check data and text independently — a coalesced `data ?? text` would miss
