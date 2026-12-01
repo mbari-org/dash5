@@ -61,13 +61,20 @@ const server = setupServer(
   rest.get('/events', (_req, res, ctx) => {
     return res(ctx.status(200), ctx.json({ result: [] }))
   }),
+  rest.get('/git/missionList', (_req, res, ctx) => {
+    return res(
+      ctx.status(200),
+      ctx.json({ result: { gitRef: 'master', list: [] } })
+    )
+  }),
   rest.get('/commands/script', (req, res, ctx) => {
     const path = req.url.searchParams.get('path') ?? ''
-    const id =
+    const id = (
       path
         .split('/')
         .pop()
         ?.replace(/\.(xml|tl)$/i, '') ?? 'unknown'
+    ).replace(/_vt$/i, '')
     return res(ctx.status(200), ctx.json({ result: { id, scriptArgs: [] } }))
   }),
   rest.get('/commands/queue', (_req, res, ctx) => {

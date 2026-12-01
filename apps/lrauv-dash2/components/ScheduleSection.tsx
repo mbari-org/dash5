@@ -33,6 +33,7 @@ import {
   useTethysApiContext,
   getScript,
   createLimiter,
+  useMissionList,
 } from '@mbari/api-client'
 import { useQueryClient, useQueries } from 'react-query'
 import useGlobalModalId from '../lib/useGlobalModalId'
@@ -209,6 +210,11 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
       enabled: !!currentDeploymentId,
     }
   )
+
+  // gitRef from the mission list — passed to getScript so non-master deployment
+  // tags resolve the canonical script ID against the correct revision.
+  const { data: missionListData } = useMissionList({})
+  const gitRef = missionListData?.gitRef ?? 'master'
 
   const allLogsParams = useMemo(
     () => ({
@@ -397,14 +403,11 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
 
   const scriptIdQueries = useQueries(
     allMissionPaths.map((path) => ({
-      // Note: useScript keys on { path, gitRef }; omitting gitRef here means
-      // cache is not shared with CommandModal. A gitRef-aware follow-up would
-      // align them and fix correlation on non-master deployment tags.
-      queryKey: ['commands', 'script', { path }],
+      queryKey: ['commands', 'script', { path, gitRef }],
       queryFn: () =>
         scriptFetchLimiter.current(() =>
           getScript(
-            { path },
+            { path, gitRef },
             {
               instance: axiosInstance,
               ...(token
@@ -499,12 +502,14 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
     }
 
     // Resolve the canonical path for missionKeysMatch comparisons.
-    // getScript works without authentication. Auth header is included when a
-    // token is available but the query runs regardless. No _vt fallback needed.
+    // getScript works without authentication; auth header included when a
+    // token is present. While the lookup is pending or if it fails, strip
+    // any _vt suffix so profile_station_vt can still match "Started mission
+    // profile_station" telemetry rather than staying TBD forever.
     const resolveFromEventField = (field: string | undefined): string => {
       const scriptId = scriptIdFromEventField(field, scriptIdByPath)
       if (scriptId) return scriptId
-      return missionPathFromEventData(field)
+      return missionPathFromEventData(field).replace(/_vt$/i, '')
     }
 
     const enriched = items.map((item) => {

@@ -119,15 +119,22 @@ const server = setupServer(
       ctx.json({ result: { eventTypes: 'command,run', commandStatuses: [] } })
     )
   }),
+  rest.get('/git/missionList', (_req, res, ctx) => {
+    return res(
+      ctx.status(200),
+      ctx.json({ result: { gitRef: 'master', list: [] } })
+    )
+  }),
   rest.get('/commands/script', (req, res, ctx) => {
-    // Default handler: derive canonical ID from the path basename so tests
-    // that don't care about _vt resolution don't generate MSW noise.
+    // Default handler: mirrors production getScript — strip _vt suffix so
+    // profile_station_vt.tl resolves to id "profile_station", not "profile_station_vt".
     const path = req.url.searchParams.get('path') ?? ''
-    const id =
+    const id = (
       path
         .split('/')
         .pop()
         ?.replace(/\.(xml|tl)$/i, '') ?? 'unknown'
+    ).replace(/_vt$/i, '')
     return res(ctx.status(200), ctx.json({ result: { id, scriptArgs: [] } }))
   }),
   rest.get('/commands/queue', (_req, res, ctx) => {
