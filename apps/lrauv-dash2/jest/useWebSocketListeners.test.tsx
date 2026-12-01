@@ -44,7 +44,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  // @ts-expect-error restoring global WebSocket
   global.WebSocket = originalWebSocket
   process.env.NEXT_PUBLIC_WEBSOCKET_URL = originalWsUrl
   process.env.NEXT_PUBLIC_APP_VERSION = originalAppVersion

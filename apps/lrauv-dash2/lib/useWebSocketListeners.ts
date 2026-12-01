@@ -158,12 +158,12 @@ export const useTethysSubscription = () => {
           }
 
           // Write buffer once per platformId after the loop.
-          for (const [platformId, cap] of bufferUpdates) {
+          bufferUpdates.forEach((cap, platformId) => {
             queryClient.setQueryData<PlatformPosition[]>(
               ['trackdb', XEVENT_BUFFER_KEY, platformId],
               (prev = []) => appendCappedPositions(prev ?? [], pos, cap)
             )
-          }
+          })
 
           // No match — not yet selected; no invalidate to avoid refetch storm.
         }
