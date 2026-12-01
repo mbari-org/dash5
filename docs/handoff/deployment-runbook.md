@@ -155,7 +155,7 @@ For deployed environments, `NEXT_PUBLIC_*` variables are baked into the static b
 
 `API_TIMEOUT` (the one non-`NEXT_PUBLIC` variable) is a local dev override only and has no effect on deployed images.
 
-Key variables (see `apps/lrauv-dash2/.env.example` for the full template):
+Key variables (`NEXT_PUBLIC_*` values come from `apps/lrauv-dash2/.env.example`; `API_TIMEOUT` is an additional local-only override not present in that file):
 
 | Variable                          | Purpose                                                                           |
 | --------------------------------- | --------------------------------------------------------------------------------- |
