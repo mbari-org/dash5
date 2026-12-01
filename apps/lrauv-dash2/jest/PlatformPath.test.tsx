@@ -95,7 +95,7 @@ describe('isTimeoutError', () => {
 // ─── Rendering behaviour ──────────────────────────────────────────────────────
 
 describe('PlatformPath rendering', () => {
-  it('renders nothing while loading', () => {
+  it('renders nothing while loading with no XEvent buffer', () => {
     mockUsePlatformPositions.mockReturnValue({
       data: undefined,
       isLoading: true,
@@ -103,6 +103,20 @@ describe('PlatformPath rendering', () => {
     })
     const { container } = render(<PlatformPath platformId="abc" />)
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('renders live positions from XEvent buffer while HTTP is still loading', () => {
+    mockUsePlatformPositions.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      error: null,
+    })
+    // Simulate XEvent buffer arriving before HTTP finishes
+    jest.mocked(useQuery).mockReturnValue({
+      data: [{ timeMs: 1700000060000, lat: 36.7, lon: -122.1 }],
+    } as any)
+    const { container } = render(<PlatformPath platformId="abc" />)
+    expect(container).not.toBeEmptyDOMElement()
   })
 
   it('renders nothing when an error occurs', () => {

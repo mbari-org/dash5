@@ -174,14 +174,20 @@ export const PlatformPath: React.FC<PlatformPathProps> = ({
     }
   }, [error, platformId])
 
-  if (isLoading) {
+  // Only hide while loading when the XEvent buffer has nothing to show yet —
+  // if live positions arrived before HTTP finishes, render them immediately.
+  if (isLoading && displayPositions.length === 0) {
     return null
   }
 
   // If keepPreviousData is in effect, positionData still holds the last
   // successful fetch even when error is set — continue rendering the stale
   // track rather than hiding it. Only bail out if there is nothing to show (#837).
-  if (error && !positionData?.positions?.length) {
+  if (
+    error &&
+    !positionData?.positions?.length &&
+    displayPositions.length === 0
+  ) {
     return null
   }
 

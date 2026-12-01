@@ -59,6 +59,16 @@ export const getTethysSubscriptionQueryKey = (
   accountEmail: string | undefined | null
 ): unknown[] => [eventName, vehicleName, accountEmail].filter(Boolean)
 
+/** Append a new position to an existing array, sort by timeMs ascending,
+ *  and trim to the most recent `cap` entries. Used for both the main cache
+ *  and the XEvent buffer so the two stay in sync. */
+export const appendCappedPositions = (
+  prev: PlatformPosition[],
+  pos: PlatformPosition,
+  cap: number
+): PlatformPosition[] =>
+  [...prev, pos].sort((a, b) => a.timeMs - b.timeMs).slice(-cap)
+
 export const useTethysSubscription = () => {
   const { token, profile } = useTethysApiContext()
   const queryClient = useQueryClient()
@@ -113,7 +123,10 @@ export const useTethysSubscription = () => {
               'trackdb',
               'platforms',
             ])
-          let matched = false
+          // Collect matched platformIds and max cap so the buffer is written
+          // once per platform — avoids duplicates when both positions/20 and
+          // positions/1 keys exist (track + Center Map prefetch).
+          const bufferUpdates = new Map<string, number>()
           for (const [key, existing] of allPlatformQueries) {
             if (key[3] !== 'positions') continue
             // key[2] is platformId — available before response lands.
@@ -129,25 +142,30 @@ export const useTethysSubscription = () => {
               existing.platformName === assetName
             if (!idMatch && !nameMatch) continue
 
-            matched = true
             const platformId = existing?.platformId ?? queryPlatformId
+            bufferUpdates.set(
+              platformId,
+              Math.max(bufferUpdates.get(platformId) ?? 0, cap)
+            )
 
-            // Skip main cache write while pending — buffer covers it.
+            // Update main cache.
             if (existing) {
               queryClient.setQueryData<GetPlatformPositionsResponse>(key, {
                 ...existing,
-                positions: [...existing.positions, pos].slice(-cap),
+                positions: appendCappedPositions(existing.positions, pos, cap),
               })
             }
+          }
 
-            // Always write buffer — survives HTTP refetch and pending initial fetch.
+          // Write buffer once per platformId after the loop.
+          for (const [platformId, cap] of bufferUpdates) {
             queryClient.setQueryData<PlatformPosition[]>(
               ['trackdb', XEVENT_BUFFER_KEY, platformId],
-              (prev = []) => [...(prev ?? []), pos].slice(-cap)
+              (prev = []) => appendCappedPositions(prev ?? [], pos, cap)
             )
           }
 
-          // No match — not yet selected. Fallback poll handles it; no invalidate to avoid refetch storm.
+          // No match — not yet selected; no invalidate to avoid refetch storm.
         }
         return
       }

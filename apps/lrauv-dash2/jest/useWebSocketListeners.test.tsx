@@ -10,6 +10,7 @@ import {
 import {
   useTethysSubscription,
   XEVENT_BUFFER_KEY,
+  appendCappedPositions,
 } from '../lib/useWebSocketListeners'
 
 // Mock WebSocket globally
@@ -451,6 +452,113 @@ describe('useTethysSubscription', () => {
       timeMs: 1700000060000,
       lat: 36.7,
       lon: -122.1,
+    })
+  })
+
+  test('buffer written once with max cap when positions/20 and positions/1 both match', () => {
+    const queryClient = new QueryClient()
+    const platformId = 'platform-dual'
+
+    // Two query variants for the same platform (track=cap20, Center Map prefetch=cap1)
+    const trackKey = [
+      'trackdb',
+      'platforms',
+      platformId,
+      'positions',
+      20,
+      undefined,
+      undefined,
+    ]
+    const prefetchKey = [
+      'trackdb',
+      'platforms',
+      platformId,
+      'positions',
+      1,
+      undefined,
+      undefined,
+    ]
+    queryClient.setQueryData(trackKey, {
+      platformId,
+      platformName: 'dual_ship',
+      positions: [{ timeMs: 1700000000000, lat: 36.6, lon: -122.0 }],
+    })
+    queryClient.setQueryData(prefetchKey, {
+      platformId,
+      platformName: 'dual_ship',
+      positions: [{ timeMs: 1700000000000, lat: 36.6, lon: -122.0 }],
+    })
+
+    const Wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <TethysApiContext.Provider
+          value={
+            {
+              token: 'test-token-123',
+              profile: {
+                email: 'user@mbari.org',
+                firstName: 'T',
+                lastName: 'U',
+              },
+              axiosInstance: {} as any,
+            } as any
+          }
+        >
+          {children}
+        </TethysApiContext.Provider>
+      </QueryClientProvider>
+    )
+    Wrapper.displayName = 'TestWrapper'
+
+    render(<Probe />, { wrapper: Wrapper })
+    const ws = MockWebSocket.instances[0]
+    ws.onopen?.()
+
+    act(() => {
+      ws.onmessage?.({
+        data: JSON.stringify({
+          eventName: 'XEvent',
+          appName: 'odss2dash',
+          payload: {
+            assetName: 'dual_ship',
+            position: { timeMs: 1700000060000, lat: 36.7, lon: -122.1 },
+          },
+        }),
+      } as MessageEvent)
+    })
+
+    // Buffer must contain exactly 1 new position (not 2 from double-write)
+    // and use cap=20 (max of 20 and 1), not cap=1 which would truncate.
+    const buffer = queryClient.getQueryData<{ timeMs: number }[]>([
+      'trackdb',
+      XEVENT_BUFFER_KEY,
+      platformId,
+    ])
+    expect(buffer).toHaveLength(1)
+    expect(buffer?.[0].timeMs).toBe(1700000060000)
+  })
+
+  describe('appendCappedPositions', () => {
+    test('appends, sorts by timeMs, and trims to cap', () => {
+      const prev = [
+        { timeMs: 100, lat: 1, lon: 1 },
+        { timeMs: 300, lat: 3, lon: 3 },
+      ]
+      const pos = { timeMs: 200, lat: 2, lon: 2 }
+      const result = appendCappedPositions(prev, pos, 2)
+      expect(result).toHaveLength(2)
+      // slice(-2) keeps the two newest: timeMs 200 and 300
+      expect(result.map((p) => p.timeMs)).toEqual([200, 300])
+    })
+
+    test('never exceeds cap', () => {
+      const prev = Array.from({ length: 20 }, (_, i) => ({
+        timeMs: i,
+        lat: 0,
+        lon: 0,
+      }))
+      const pos = { timeMs: 100, lat: 0, lon: 0 }
+      expect(appendCappedPositions(prev, pos, 20)).toHaveLength(20)
     })
   })
 })
