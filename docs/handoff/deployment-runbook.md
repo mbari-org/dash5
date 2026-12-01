@@ -57,8 +57,12 @@ git push
 
 # 2. Tag and publish the :production image
 yarn version:patch
+# yarn version:patch pushes the tag and returns immediately.
+# CI then builds and publishes the :production image asynchronously.
+# Wait for the release workflow to finish in GitHub Actions before continuing —
+# pulling before CI completes will pull the previous image.
 
-# 3. Pull and restart on tethysdash2
+# 3. Pull and restart on tethysdash2 (only after CI workflow completes)
 cd ~/lrauv-dash-5
 docker compose -f compose.yml pull dash5-production && docker compose -f compose.yml up -d dash5-production
 ```
@@ -79,11 +83,20 @@ Whenever Carlos deploys a new version of TethysDash (to `tethysdash2` or `okeani
 
 ### Get the new spec
 
+Fetch from the server that was actually updated — not always from `okeanids`:
+
 ```bash
+# Production update (okeanids)
 curl https://okeanids.mbari.org/TethysDash/q/openapi?format=json > /tmp/tethysdash-openapi.json
+
+# Staging-only update (tethysdash2) — replace <host> with the tethysdash2 hostname
+curl http://<tethysdash2-host>/TethysDash/q/openapi?format=json > /tmp/tethysdash-openapi.json
 ```
 
-Or browse interactively at: https://okeanids.mbari.org/TethysDash/q/swagger-ui/
+Browse interactively on the server that was updated:
+
+- Production: https://okeanids.mbari.org/TethysDash/q/swagger-ui/
+- Staging: same path on the tethysdash2 host
 
 ### What to check
 
@@ -126,7 +139,7 @@ docker compose -f compose.yml up -d dash5
 
 `compose.yml` lives only on `tethysdash2` — it is not in this repo. If you do not have SSH access, ask Carlos R. to make the change.
 
-Then revert or fix on `develop` and redeploy normally.
+Then revert or fix on `develop` and redeploy normally (`yarn version:patch`). Once the fixed image has been published by CI, restore `compose.yml` to use `:staging` (not the pinned tag) and restart the service so Watchtower resumes auto-updates.
 
 ### Production mirror rollback
 
@@ -136,7 +149,11 @@ Production only ever publishes `:production` — there is no versioned productio
 
 ## Environment Variables
 
-The app reads configuration from `apps/lrauv-dash2/.env.local`. This file is not committed to the repo. Ask Emme for the current `.env.local` for each environment.
+The app reads configuration from `apps/lrauv-dash2/.env.local` for **local development only**. This file is not committed to the repo.
+
+For deployed environments, `NEXT_PUBLIC_*` variables are baked into the static bundle at CI build time from GitHub Actions secrets and variables — they are not read from `.env.local` on the server. Changing `.env.local` on `tethysdash2` will not update a deployed build. To change a `NEXT_PUBLIC_*` value in a deployment, update the GitHub Actions secret/variable and cut a new tag.
+
+`API_TIMEOUT` (the one non-`NEXT_PUBLIC` variable) is a local dev override only and has no effect on deployed images.
 
 Key variables (see `apps/lrauv-dash2/.env.example` for the full template):
 
