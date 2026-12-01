@@ -44,6 +44,10 @@ import {
   normalizeMissionName,
   normalizeMissionPath,
 } from '../lib/missionUtils'
+import {
+  parseCommandExecLoad,
+  scoreDirectiveMatch,
+} from '../lib/parseCommandExec'
 import { toast } from 'react-hot-toast'
 import { useConfirm } from './ConfirmContext'
 
@@ -421,6 +425,72 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
     }))
   }, [missionStartedResponse.data])
 
+  // Fetch CommandExec logImportant events just before the current mission started.
+  // Used to match "after mission" directives that have no predefined scheduled time.
+  const currentMissionStartedAt = missionTimeline[0]?.startedAt
+
+  // Poll every 5 s until a complete CommandExec burst (load + run lines present)
+  // is available. SupportedQueryOptions.refetchInterval is number | false, so
+  // we track this in state.
+  const [commandExecPolling, setCommandExecPolling] = useState(true)
+  useEffect(() => {
+    setCommandExecPolling(true)
+  }, [currentMissionStartedAt])
+
+  const commandExecResponse = useEvents(
+    {
+      vehicles: [vehicleName],
+      eventTypes: ['logImportant'] as EventType[],
+      from: (currentMissionStartedAt ?? 0) - 120 * 1000,
+      to: (currentMissionStartedAt ?? 0) + 5 * 1000,
+      limit: 50,
+      ascending: 'n' as const,
+    },
+    {
+      enabled: !!currentMissionStartedAt,
+      staleTime: 60 * 1000,
+      refetchInterval: commandExecPolling ? 5000 : false,
+    }
+  )
+
+  // Returns CommandExec event texts that belong to the pre-start burst.
+  // Uses startedAt + 5 s to tolerate slight clock skew between got command run
+  // and the missionStarted event. Both polling and matching use this helper so
+  // their filters stay in sync.
+  const commandExecTextsBeforeStart = (
+    startedAt: number | null | undefined
+  ): string[] =>
+    (commandExecResponse.data ?? [])
+      .filter(
+        (e) =>
+          e.component === 'CommandExec' &&
+          (e.unixTime ?? 0) <= (startedAt ?? 0) + 5000
+      )
+      .map((e) => e.text ?? '')
+
+  // Stop polling once a complete CommandExec burst for the current mission is available.
+  // Check the burst path against the running mission so an older burst in the
+  // 120 s window does not stop polling before the real burst arrives.
+  useEffect(() => {
+    if (!commandExecPolling) return
+    const burst = parseCommandExecLoad(
+      commandExecTextsBeforeStart(currentMissionStartedAt)
+    )
+    if (
+      burst !== null &&
+      missionKeysMatch(
+        normalizeMissionPath(burst.missionPath),
+        missionTimeline[0]?.name ?? ''
+      )
+    )
+      setCommandExecPolling(false)
+  }, [
+    commandExecResponse.data,
+    commandExecPolling,
+    currentMissionStartedAt,
+    missionTimeline,
+  ])
+
   const missions: CommandStatusItem[] = useMemo(() => {
     let items: CommandStatusItem[]
 
@@ -743,19 +813,114 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
               // Demote any other rows for the same mission still running.
               demoteOtherRunningRows(sourceEventIdx)
             } else {
-              // No matching command event — inject a synthetic running row.
-              enriched.unshift({
-                event: {
-                  data: `load ${currentMissionEntry.name};run`,
-                  unixTime: currentRawEvent.unixTime,
-                  eventId: currentRawEvent.eventId,
-                  eventType: 'run',
-                  text: currentRawEvent.text,
-                },
-                status: 'running',
-                endedAt: undefined,
-                missionId: currentMissionEntry.name,
-              })
+              // Last resort: match via CommandExec logImportant burst.
+              // Covers "after mission" directives with no predefined scheduled time.
+              const commandExecTexts = commandExecTextsBeforeStart(
+                currentMissionEntry.startedAt
+              )
+              const commandExec = parseCommandExecLoad(commandExecTexts)
+              // Guard: burst must refer to the same mission that actually started.
+              // If the wrong load line was chosen the missionPath would diverge.
+              const commandExecMatchIdx =
+                commandExec != null &&
+                missionKeysMatch(
+                  normalizeMissionPath(commandExec.missionPath),
+                  currentMissionPath
+                )
+                  ? enriched.reduce<{ idx: number; score: number }>(
+                      (best, item, idx) => {
+                        // Allow TBD, pending, and completed candidates.
+                        // Completed directives from the previous interval are
+                        // exactly the "after mission" case this fallback recovers.
+                        if (
+                          item.status !== 'TBD' &&
+                          item.status !== 'pending' &&
+                          item.status !== 'completed'
+                        )
+                          return best
+                        if (!isMissionCommand(item.event.data, item.event.text))
+                          return best
+                        // Skip directives with an explicit scheduled time —
+                        // matchingMissionIndex handles those.
+                        if (
+                          parseScheduledUnixTime(
+                            item.event.data,
+                            item.event.text
+                          ) != null
+                        )
+                          return best
+                        // Bound to the interval preceding this mission: after the
+                        // previous mission started (or deployment start) and before
+                        // the current mission started. Prevents completed directives
+                        // from earlier runs of the same mission being re-promoted.
+                        const prevIntervalStart =
+                          missionTimeline[1]?.startedAt ??
+                          deploymentStartTime ??
+                          0
+                        if ((item.event.unixTime ?? 0) < prevIntervalStart)
+                          return best
+                        if (
+                          currentMissionEntry.startedAt != null &&
+                          (item.event.unixTime ?? 0) >=
+                            currentMissionEntry.startedAt
+                        )
+                          return best
+                        const fromDataPath = missionPathFromEventData(
+                          item.event.data
+                        )
+                        const fromTextPath = missionPathFromEventData(
+                          item.event.text
+                        )
+                        const normalizedExecPath = normalizeMissionPath(
+                          commandExec.missionPath
+                        )
+                        if (
+                          !missionKeysMatch(fromDataPath, normalizedExecPath) &&
+                          !missionKeysMatch(fromTextPath, normalizedExecPath)
+                        )
+                          return best
+                        const score = scoreDirectiveMatch(
+                          item.event.data ?? item.event.text ?? '',
+                          commandExec
+                        )
+                        if (score === 0) return best
+                        // Higher score wins; ties broken by most recently sent.
+                        if (best.idx === -1 || score > best.score)
+                          return { idx, score }
+                        if (score < best.score) return best
+                        return (item.event.unixTime ?? 0) >
+                          (enriched[best.idx].event.unixTime ?? 0)
+                          ? { idx, score }
+                          : best
+                      },
+                      { idx: -1, score: 0 }
+                    ).idx
+                  : -1
+
+              if (commandExecMatchIdx >= 0) {
+                enriched[commandExecMatchIdx] = {
+                  ...enriched[commandExecMatchIdx],
+                  status: 'running',
+                  endedAt: undefined,
+                  startedAt: currentMissionEntry.startedAt,
+                  missionId: currentMissionEntry.name,
+                }
+                demoteOtherRunningRows(commandExecMatchIdx)
+              } else {
+                // No matching command event — inject a synthetic running row.
+                enriched.unshift({
+                  event: {
+                    data: `load ${currentMissionEntry.name};run`,
+                    unixTime: currentRawEvent.unixTime,
+                    eventId: currentRawEvent.eventId,
+                    eventType: 'run',
+                    text: currentRawEvent.text,
+                  },
+                  status: 'running',
+                  endedAt: undefined,
+                  missionId: currentMissionEntry.name,
+                })
+              }
             }
           }
         }
@@ -850,6 +1015,8 @@ export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
     cancelledEventIds,
     ackedTimeMap,
     commsLookup,
+    commandExecResponse.data,
+    deploymentStartTime,
   ])
 
   const scheduledTypes = ['pending', 'running']
