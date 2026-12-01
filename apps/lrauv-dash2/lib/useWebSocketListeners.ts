@@ -120,6 +120,7 @@ export const useTethysSubscription = () => {
           pos &&
           Number.isFinite(pos.lat) &&
           Number.isFinite(pos.lon) &&
+          Number.isFinite(pos.timeMs) &&
           (assetName || assetId)
         ) {
           // Narrow to position queries only.

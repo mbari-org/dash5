@@ -444,6 +444,70 @@ describe('useTethysSubscription', () => {
     expect(buffer).toBeUndefined()
   })
 
+  test('XEvent with non-finite timeMs is dropped before buffer write', () => {
+    const queryClient = new QueryClient()
+    const platformKey = [
+      'trackdb',
+      'platforms',
+      'plat-badtime',
+      'positions',
+      20,
+      undefined,
+      undefined,
+    ]
+    queryClient.setQueryData(platformKey, {
+      platformId: 'plat-badtime',
+      platformName: 'badtime_ship',
+      positions: [],
+    })
+
+    const Wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <TethysApiContext.Provider
+          value={
+            {
+              token: 'test-token-123',
+              profile: {
+                email: 'user@mbari.org',
+                firstName: 'T',
+                lastName: 'U',
+              },
+              axiosInstance: {} as any,
+            } as any
+          }
+        >
+          {children}
+        </TethysApiContext.Provider>
+      </QueryClientProvider>
+    )
+    Wrapper.displayName = 'TestWrapper'
+
+    render(<Probe />, { wrapper: Wrapper })
+    const ws = MockWebSocket.instances[0]
+    ws.onopen?.()
+
+    act(() => {
+      ws.onmessage?.({
+        data: JSON.stringify({
+          eventName: 'XEvent',
+          appName: 'odss2dash',
+          payload: {
+            assetId: 'plat-badtime',
+            position: { timeMs: NaN, lat: 36.8, lon: -122.1 },
+          },
+        }),
+      } as MessageEvent)
+    })
+
+    // NaN timeMs — buffer must NOT be written
+    const buffer = queryClient.getQueryData([
+      'trackdb',
+      XEVENT_BUFFER_KEY,
+      'plat-badtime',
+    ])
+    expect(buffer).toBeUndefined()
+  })
+
   test('matches XEvent by assetId and writes to XEVENT_BUFFER_KEY', () => {
     const queryClient = new QueryClient()
     const platformKey = [
