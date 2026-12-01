@@ -1,12 +1,12 @@
-# Dash 5 — New Developer Onboarding Guide
+# Dash5 — New Developer Onboarding Guide
 
-This document will get you from zero to a running local dev environment and give you enough context to start contributing to Dash 5 confidently.
+This document will get you from zero to a running local dev environment and give you enough context to start contributing to Dash5 confidently.
 
 ---
 
 ## Table of Contents
 
-1. [What is Dash 5?](#what-is-dash-5)
+1. [What is Dash5?](#what-is-dash5)
 2. [Prerequisites](#prerequisites)
 3. [Clone and Install](#clone-and-install)
 4. [Project Structure](#project-structure)
@@ -19,9 +19,9 @@ This document will get you from zero to a running local dev environment and give
 
 ---
 
-## What is Dash 5?
+## What is Dash5?
 
-Dash 5 is the fifth-generation operator dashboard for MBARI's **LRAUV** (Long-Range Autonomous Underwater Vehicle) fleet. It is a React + Next.js web application that gives engineers real-time situational awareness of deployed vehicles: their location, depth, science data, mission schedules, notifications, and more.
+Dash5 is the fifth-generation operator dashboard for MBARI's **LRAUV** (Long-Range Autonomous Underwater Vehicle) fleet. It is a React + Next.js web application that gives engineers real-time situational awareness of deployed vehicles: their location, depth, science data, mission schedules, notifications, and more.
 
 The repo is a **Yarn monorepo** managed with [Turborepo](https://turbo.build/repo). It contains:
 
@@ -112,7 +112,8 @@ dash5/
 │   │       └── react-query/   # React Query hooks wrapping the Axios calls
 │   └── utils/
 │       └── src/               # Pure helper functions (date, string, logging, etc.)
-├── docs/                      # Developer documentation (you are here)
+├── docs/
+│   └── handoff/               # Handoff and onboarding documentation (you are here)
 ├── CLAUDE.md                  # AI assistant instructions — useful reading for conventions
 └── README.md                  # Quick-start overview
 ```
@@ -136,8 +137,9 @@ dash5/
 
 The three shared packages have different rebuild behavior:
 
-- **`@mbari/react-ui`** — `main` points to `src/index.ts` and Next.js has `transpilePackages` configured, so TypeScript edits are picked up by HMR without a rebuild. However, if you change styles, you will need to rebuild to regenerate `dist/mbari-ui.css`.
-- **`@mbari/api-client`** and **`@mbari/utils`** — both have an `exports` field that directs webpack to pre-built `dist/` files. Any change to either **requires a rebuild** before the app reflects it.
+- **`@mbari/react-ui`** — `main` points to `src/index.ts` and Next.js has `transpilePackages` configured, so TypeScript/TSX edits are picked up by HMR without a rebuild. Exception: if you change styles, rebuild to regenerate `dist/mbari-ui.css`. When in doubt, rebuild — it is fast and avoids subtle stale-state issues.
+
+- **`@mbari/api-client`** and **`@mbari/utils`** — both have an `exports` field that directs webpack to pre-built `dist/` files. **Any change to either requires a rebuild** before the app reflects it. HMR will not pick these up.
 
 As a safe default, build all three before starting the dev server for the first time:
 
@@ -168,7 +170,7 @@ Wait until the terminal prints:
 
 Then open `http://localhost:3000` in your browser.
 
-> **Note:** The app proxies API calls to the TethysDash staging server. Ask Karen or the team for the correct `.env.local` file if the app shows connection errors on startup.
+> **Note:** The app proxies API calls to the TethysDash production server (`okeanids.mbari.org`) — not a separate staging instance. Ask Emme or the team for the correct `.env.local` file if the app shows connection errors on startup.
 
 ---
 
@@ -184,14 +186,14 @@ This is the most important thing to understand about the local dev loop.
 yarn workspace @mbari/react-ui build
 ```
 
-**Editing anything in `packages/api-client/` or `packages/utils/`** — always requires a rebuild, because webpack resolves both through pre-built `dist/` files. The dev server's watch config will usually pick up the rebuilt output via HMR without a full restart; only restart if changes aren't reflected after a rebuild:
+**Editing anything in `packages/api-client/` or `packages/utils/`** — always requires a rebuild, because webpack resolves both through pre-built `dist/` files. After rebuilding, always restart the dev server to ensure the new output is picked up cleanly:
 
 ```bash
 # From the repo root (rebuild whichever package you changed):
 yarn workspace @mbari/api-client build
 yarn workspace @mbari/utils build
 
-# If the dev server doesn't pick up the changes, restart it:
+# Restart the dev server (required after every rebuild):
 lsof -ti :3000 | xargs kill -9 2>/dev/null
 lsof -ti :3002 | xargs kill -9 2>/dev/null
 rm -rf apps/lrauv-dash2/.next
@@ -202,6 +204,8 @@ cd apps/lrauv-dash2 && yarn dev
 
 ## Running Tests
 
+There are two separate test suites. Both must pass before any PR is marked ready for review.
+
 ### Unit / component tests (Jest)
 
 ```bash
@@ -210,21 +214,33 @@ yarn workspace @mbari/react-ui test
 yarn workspace @mbari/api-client test
 yarn workspace @mbari/utils test
 
-# App unit tests (Jest, not Playwright)
+# App unit tests only (Jest, not Playwright)
 yarn workspace @mbari/lrauv-dash2 test:ci
 
 # Single test file in the app
 yarn workspace @mbari/lrauv-dash2 test:ci -- --testPathPattern=CommsSection
 ```
 
-> **Note:** `yarn test` at the repo root runs `turbo run test`, which triggers each workspace's `test` script — including Playwright for the app. Use the `test:ci` script above when you only want Jest.
+Expected: 54 suites, all passed.
+
+> **Note:** `yarn test` at the repo root runs `turbo run test`, which triggers each workspace's `test` script — including Playwright for the app. Use `test:ci` when you only want Jest.
 
 ### End-to-end tests (Playwright)
 
+Playwright is the original end-to-end test suite and is still active. Emme Wiederhold runs Playwright from the repo root when reviewing PRs. Always run it before requesting review.
+
 ```bash
+# From the repo root (Emme's way — required before every PR)
+yarn workspace @mbari/lrauv-dash2 test
+
+# Alternatively, from the app directory
 cd apps/lrauv-dash2
-yarn test   # Playwright starts the dev server automatically; reuses it if already running
+yarn test
 ```
+
+Expected: 4 tests, all passed. Playwright starts the dev server automatically and reuses it if already running.
+
+> **Important:** Do not rely on Jest alone. A clean Jest run does not mean Playwright passes. Both suites must be green before marking a PR ready.
 
 ### Linting
 
@@ -247,7 +263,7 @@ A few things to internalize early:
 - **2-space indentation, single quotes, no semicolons.** The linter (ESLint + Prettier) will enforce this automatically.
 - **Functional components only.** No class components. Use hooks (`useState`, `useCallback`, `useMemo`, `useContext`, etc.).
 - **Import order:** React → third-party libraries → local modules. Group by blank lines.
-- **Test file naming:** `ComponentName.test.tsx`, living alongside the component file.
+- **Test file naming:** `ComponentName.test.tsx`. For `apps/lrauv-dash2`, new tests go in `apps/lrauv-dash2/jest/`. The Jest config also discovers tests under `components/` and `lib/` for existing legacy tests — do not move those without updating the config. For shared packages (`react-ui`, `api-client`, `utils`), place tests next to the source file.
 - **Avoid obvious comments.** Comments should explain _why_, not _what_. Don't narrate the code.
 - **Error handling:** use `try/catch` or the project's `tryCatch` helper from `@mbari/utils`.
 
@@ -267,9 +283,9 @@ git checkout -b feat/your-feature-name
 
 3. **Open a PR against `develop`**.
 
-4. **All PRs need Karen's review and approval before merge.** Do not merge your own PR. Ping Karen when it's ready for review — she'll take a look and may have feedback or want to discuss the change before it goes in.
+4. **All PRs need Emme's review and approval before merge.** Do not merge your own PR. Ping Emme when it's ready for review — she'll take a look and may have feedback or want to discuss the change before it goes in.
 
-5. **Before requesting human review, add Copilot to the Reviewers list** (top right of the PR page). Address any Copilot comments yourself first, then request human review from Karen.
+5. **Before requesting human review, add Copilot to the Reviewers list** (top right of the PR page). Address any Copilot comments yourself first, then request human review from Emme.
 
 6. Deployment is automatic:
    - Merges to `develop` → staging environment (automatic via Watchtower)
@@ -279,14 +295,16 @@ git checkout -b feat/your-feature-name
 
 ## Who to Ask
 
-| Person    | Role                               | Best for                                                                                 |
-| --------- | ---------------------------------- | ---------------------------------------------------------------------------------------- |
-| **Karen** | Dash 5 lead — your primary contact | Code reviews, architecture decisions, PR merges, "is this the right approach?" questions |
-| **Quinn** | LRAUV software engineering lead    | Operational context, what features matter most to operators                              |
-| **Zack**  | Contributor, past PR reviewer      | Has reviewed most recent PRs; good for "what did we do in PR #X?" questions              |
+| Person       | Role                              | Best for                                                                                 |
+| ------------ | --------------------------------- | ---------------------------------------------------------------------------------------- |
+| **Emme**     | Dash5 lead — your primary contact | Code reviews, architecture decisions, PR merges, "is this the right approach?" questions |
+| **Brian K.** | LRAUV team lead (@heavyB)         | Operational decisions, feature direction, what matters most to vehicle operators         |
+| **Quinn**    | LRAUV software engineering lead   | Operational context, sim setup, vehicle-specific behavior                                |
+| **Karen**    | Original Dash5 lead               | Background on past decisions, PR history, "why was this built this way?" questions       |
+| **Zack**     | Contributor, past PR reviewer     | Has reviewed most recent PRs; good for "what did we do in PR #X?" questions              |
 
 Don't hesitate to ask questions early and often. The codebase has some accumulated complexity and the team would rather answer a question upfront than have you go down a wrong path for a day.
 
 ---
 
-_Last updated: June 2026_
+_Last updated: December 2026_
