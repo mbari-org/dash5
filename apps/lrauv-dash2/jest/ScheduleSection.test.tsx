@@ -129,6 +129,9 @@ const server = setupServer(
         .pop()
         ?.replace(/\.(xml|tl)$/i, '') ?? 'unknown'
     return res(ctx.status(200), ctx.json({ result: { id, scriptArgs: [] } }))
+  }),
+  rest.get('/commands/queue', (_req, res, ctx) => {
+    return res(ctx.status(200), ctx.json({ result: {} }))
   })
 )
 
