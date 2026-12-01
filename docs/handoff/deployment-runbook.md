@@ -59,10 +59,11 @@ git push
 yarn version:patch
 
 # 3. Pull and restart on tethysdash2
-docker compose pull dash5-production && docker compose up -d dash5-production
+cd ~/lrauv-dash-5
+docker compose -f compose.yml pull dash5-production && docker compose -f compose.yml up -d dash5-production
 ```
 
-Step 3 must be run on the `tethysdash2` server. The compose file lives only on that server — it is not in this repo. If you do not have SSH access or edit permissions on the server, ask Carlos R. to run step 3.
+Step 3 must be run on the `tethysdash2` server. The app lives in `~/lrauv-dash-5` and uses `compose.yml` (not `docker-compose.yml`). If you do not have SSH access, ask Carlos R. to run step 3.
 
 ---
 
@@ -117,18 +118,19 @@ Past TethysDash updates have silently removed query params that Dash5 was sendin
 Each staging deploy publishes a versioned tag (`:staging-X.Y.Z`) alongside `:staging`. To roll back, update the `dash5` service on `tethysdash2` to use the previous versioned tag:
 
 ```bash
-# On tethysdash2 — edit the compose file to pin the image to the previous :staging-X.Y.Z tag,
+# On tethysdash2 — edit ~/lrauv-dash-5/compose.yml to pin the image to the previous :staging-X.Y.Z tag,
 # then restart the service
-docker compose up -d dash5
+cd ~/lrauv-dash-5
+docker compose -f compose.yml up -d dash5
 ```
 
-The compose file lives only on `tethysdash2` — it is not in this repo. If you do not have SSH access or edit permissions, ask Carlos R. to make the change.
+`compose.yml` lives only on `tethysdash2` — it is not in this repo. If you do not have SSH access, ask Carlos R. to make the change.
 
 Then revert or fix on `develop` and redeploy normally.
 
 ### Production mirror rollback
 
-Production only ever publishes `:production` — there is no versioned production tag. To roll back, find the previous image digest in the registry history (Docker Hub: `mbari/lrauv-dash-5`, or GHCR: `ghcr.io/mbari-org/lrauv-dash-5`) and pin the service to that digest in the compose file on `tethysdash2`, then `docker compose up -d dash5-production`. The compose file lives only on `tethysdash2` — it is not in this repo. If you do not have SSH access or edit permissions, ask Carlos R. to make the change.
+Production only ever publishes `:production` — there is no versioned production tag. To roll back, find the previous image digest in the registry history (Docker Hub: `mbari/lrauv-dash-5`, or GHCR: `ghcr.io/mbari-org/lrauv-dash-5`) and pin the service to that digest in `~/lrauv-dash-5/compose.yml` on `tethysdash2`, then run `cd ~/lrauv-dash-5 && docker compose -f compose.yml up -d dash5-production`. `compose.yml` lives only on `tethysdash2` — it is not in this repo. If you do not have SSH access, ask Carlos R. to make the change.
 
 ---
 
