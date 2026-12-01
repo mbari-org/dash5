@@ -3,6 +3,7 @@ import {
   useTethysApiContext,
   GetPlatformPositionsResponse,
   PlatformPosition,
+  COMMAND_QUEUE_QUERY_KEY,
 } from '@mbari/api-client'
 import { useQuery, useQueryClient } from 'react-query'
 
@@ -13,6 +14,7 @@ type SubscriptionEventType =
   | 'VehicleConnected'
   | 'VehiclePingResult'
   | 'XEvent'
+  | 'ResourceUpdated'
   | 'presence'
   | null
 
@@ -20,6 +22,7 @@ export const SUPPORTED_EVENT_TYPES: SubscriptionEventType[] = [
   'VehicleConnected',
   'VehiclePingResult',
   'XEvent',
+  'ResourceUpdated',
   'presence',
 ]
 
@@ -39,6 +42,8 @@ export interface XEventPayload {
 export interface TethysSubscriptionEvent {
   eventName?: string
   vehicleName?: string
+  /** Identifies the updated resource for ResourceUpdated events (e.g. "commandQueue"). */
+  resource?: string
   hostName?: string
   checkedAt?: number
   presence?: string
@@ -143,6 +148,14 @@ export const useTethysSubscription = () => {
           }
 
           // No match — not yet selected. Fallback poll handles it; no invalidate to avoid refetch storm.
+        }
+        return
+      }
+
+      // ResourceUpdated carries no payload — invalidate the relevant query instead.
+      if (data.eventName === 'ResourceUpdated') {
+        if (data.resource === 'commandQueue') {
+          queryClient.invalidateQueries(COMMAND_QUEUE_QUERY_KEY)
         }
         return
       }
