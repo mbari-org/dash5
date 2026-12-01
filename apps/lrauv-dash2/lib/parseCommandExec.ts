@@ -15,10 +15,14 @@ export interface CommandExecLoad {
 // Bare 's' is excluded — it appears in compound units like 'm/s'.
 const normalizeValue = (value: string): string =>
   value
+    .replace(/\bhours?\b/g, 'hour')
+    .replace(/\bhrs?\b/g, 'hour')
     .replace(/\bh\b/g, 'hour')
-    .replace(/\bhr\b/g, 'hour')
+    .replace(/\bminutes?\b/g, 'minute')
+    .replace(/\bmins?\b/g, 'minute')
     .replace(/\bmin\b/g, 'minute')
-    .replace(/\bmins\b/g, 'minute')
+    .replace(/\bseconds?\b/g, 'second')
+    .replace(/\bsecs?\b/g, 'second')
     .replace(/\bsec\b/g, 'second')
     .trim()
 
@@ -107,10 +111,12 @@ export function scoreDirectiveMatch(
   const directiveParams = parseDirectiveParams(directiveData)
   // Both bare (no params on either side) — path match is enough.
   if (commandExec.params.size === 0 && directiveParams.size === 0) return 1
-  // If only one side has params, skip — a bare directive against a parameterized
-  // burst (or vice versa) is indistinguishable from a stale orphan. The directive
-  // falls through to synthetic injection instead.
-  if (commandExec.params.size === 0 || directiveParams.size === 0) return 0
+  // Bare directive against a parameterized burst: the operator sent load;run
+  // with no set lines, so there is nothing to contradict. Count as a full match.
+  if (directiveParams.size === 0) return 1
+  // Parameterized directive against a bare burst: cannot verify the params were
+  // applied — treat as no match.
+  if (commandExec.params.size === 0) return 0
 
   let score = 0
   let contradictions = 0

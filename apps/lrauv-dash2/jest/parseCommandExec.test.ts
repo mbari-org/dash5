@@ -102,6 +102,30 @@ describe('parseDirectiveParams', () => {
   })
 })
 
+describe('normalizeValue — plural unit forms', () => {
+  it('matches "2 hours" in a burst against "2 h" in a directive', () => {
+    const burst = parseCommandExecLoad([
+      'got command run',
+      'got command set keepstation.MissionTimeout 2 hours',
+      'got command load ./Missions/Transport/keepstation.tl',
+    ])!
+    const directive =
+      'load Transport/keepstation.tl;set keepstation.MissionTimeout 2 h;run'
+    expect(scoreDirectiveMatch(directive, burst)).toBeGreaterThan(0)
+  })
+
+  it('matches "30 minutes" in a burst against "30 min" in a directive', () => {
+    const burst = parseCommandExecLoad([
+      'got command run',
+      'got command set keepstation.NeedCommsTime 30 minutes',
+      'got command load ./Missions/Transport/keepstation.tl',
+    ])!
+    const directive =
+      'load Transport/keepstation.tl;set keepstation.NeedCommsTime 30 min;run'
+    expect(scoreDirectiveMatch(directive, burst)).toBeGreaterThan(0)
+  })
+})
+
 describe('scoreDirectiveMatch — contradiction rule', () => {
   // Burst in newest-first order (as returned by ascending:'n')
   const commandExec = parseCommandExecLoad([
@@ -145,12 +169,12 @@ describe('scoreDirectiveMatch — contradiction rule', () => {
     expect(scoreDirectiveMatch('', commandExec)).toBe(0)
   })
 
-  it('returns 0 for a bare directive when the burst has params — too risky', () => {
-    // A bare load;run could be a stale orphan; without params to verify we
-    // cannot safely promote it when the burst has param evidence.
+  it('returns 1 for a bare directive when the burst has params', () => {
+    // Operator sent load;run with no set lines — nothing to contradict in the
+    // burst, so the directive is consistent with any burst on the same path.
     expect(
       scoreDirectiveMatch('load Transport/keepstation.tl;run', commandExec)
-    ).toBe(0)
+    ).toBe(1)
   })
 
   it('returns 1 when both burst and directive are bare (no params on either side)', () => {
