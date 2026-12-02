@@ -9,26 +9,27 @@ Dash5 is the MBARI web interface for monitoring and commanding LRAUV vehicles. T
 ## Table of Contents
 
 1. [Accessing Dash5](#accessing-dash5)
-2. [Selecting a Vehicle](#selecting-a-vehicle)
-3. [Vehicle View Layout](#vehicle-view-layout)
-4. [Watch Quick Start](#watch-quick-start)
-5. [Notification Setup](#notification-setup)
-6. [Schedule Panel](#schedule-panel)
-7. [Sending a Mission](#sending-a-mission)
-8. [O DAMN iT: Mission Parameter Checklist](#o-damn-it-mission-parameter-checklist)
-9. [Sending a Command](#sending-a-command)
-10. [Logs Panel](#logs-panel)
-11. [Comms Panel](#comms-panel)
-12. [Vehicle Diagram](#vehicle-diagram)
-13. [Map Panel](#map-panel)
-14. [Tracking DB](#tracking-db)
-15. [Science Data Tab](#science-data-tab)
-16. [Documents Tab](#documents-tab)
-17. [Key Concepts](#key-concepts)
-18. [Vehicle in Default](#vehicle-in-default)
-19. [Responding to Critical Failures](#responding-to-critical-failures)
-20. [Common Issues](#common-issues)
-21. [Quick Reference](#quick-reference)
+2. [Top Navigation Bar](#top-navigation-bar)
+3. [Selecting a Vehicle](#selecting-a-vehicle)
+4. [Vehicle View Layout](#vehicle-view-layout)
+5. [Watch Quick Start](#watch-quick-start)
+6. [Notification Setup](#notification-setup)
+7. [Schedule Panel](#schedule-panel)
+8. [Sending a Mission](#sending-a-mission)
+9. [O DAMN iT: Mission Parameter Checklist](#o-damn-it-mission-parameter-checklist)
+10. [Sending a Command](#sending-a-command)
+11. [Logs Panel](#logs-panel)
+12. [Comms Panel](#comms-panel)
+13. [Vehicle Diagram](#vehicle-diagram)
+14. [Map Panel](#map-panel)
+15. [Tracking DB](#tracking-db)
+16. [Science Data Tab](#science-data-tab)
+17. [Documents Tab](#documents-tab)
+18. [Key Concepts](#key-concepts)
+19. [Vehicle in Default](#vehicle-in-default)
+20. [Responding to Critical Failures](#responding-to-critical-failures)
+21. [Common Issues](#common-issues)
+22. [Quick Reference](#quick-reference)
 
 ---
 
@@ -37,6 +38,52 @@ Dash5 is the MBARI web interface for monitoring and commanding LRAUV vehicles. T
 Dash5 is available at **https://okeanids.mbari.org** under the Dash5 link on the home portal. A staging version (for testing) is at Dash5-staging on the same portal.
 
 You must be logged in to send missions, commands, or edit markers. The login button is in the top-right corner of the interface. Read-only monitoring does not require login.
+
+---
+
+## Top Navigation Bar
+
+The top bar is present on every screen and gives access to resources, PIC sign-in, and account settings.
+
+> 📸 _Screenshot: Top navigation bar — LRAUV Resources button, PIC/On-Call indicator, user avatar_
+
+### LRAUV Resources
+
+The **LRAUV Resources** button (orange badge, top right) opens a dropdown with links organized into three groups:
+
+**LRAUV PIC Signup**
+
+- **Watchbill** — sign up for a watch shift and see who is on-call
+
+**Resources**
+
+- **Quick Start** — brief getting-started guide
+- **Operator Reference** — this manual (and the Dash4 reference)
+- **Cheat Sheet** — one-page mission parameter reference
+- **Vehicle config worksheet** — per-vehicle configuration notes
+- **TethysDash Operation** — backend documentation
+- **MBARI Ops Calendar** — deployment calendar
+
+**Operator Training**
+
+- **Training Worksheet** — structured training exercises
+- **Operator Refresher Quiz** — knowledge check for returning watchstanders
+
+> 📸 _Screenshot: LRAUV Resources dropdown open_
+
+### PIC / On-Call indicator
+
+The **PIC / On-Call** control is in the top bar next to the LRAUV Resources button. It shows the name of the current Pilot in Command and the on-call engineer. Click it to:
+
+- **Sign me in** — register yourself as PIC for the current watch
+- **Sign me off** — end your watch and log your active piloting time
+- **Update on-call** — set or change the on-call engineer name
+
+> 📸 _Screenshot: PIC sign-in dialog_
+
+### User avatar
+
+The user avatar (initials, top right corner) opens the account menu for login, logout, and email notification settings. You must be logged in to send missions or commands.
 
 ---
 
@@ -67,7 +114,7 @@ The **panel headers** on the right are collapsible. Click any header to expand o
 
 ### Every watch
 
-1. **Sign in as PIC.** Click the PIC button at the top of the screen and select "Sign me in." When you sign out at the end of your shift, enter your active piloting time in the popup — for an 8-hour shift this is probably not 8 hours.
+1. **Sign in as PIC.** Click the PIC / On-Call indicator at the top of the screen and select "Sign me in" (see [Top Navigation Bar](#top-navigation-bar) for its location). When you sign out at the end of your shift, enter your active piloting time in the popup — for an 8-hour shift this is probably not 8 hours.
 
 2. **Check the deployment plan.** Open the Documents tab for the vehicle. Review what the vehicle should be doing during your watch, what mission is currently running, and what is already queued.
 
