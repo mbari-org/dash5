@@ -105,16 +105,17 @@ const MissionModal: React.FC<MissionModalProps> = ({
   // Track if we've already auto-selected to prevent re-selecting when user changes selection
   const hasAutoSelectedRef = useRef(false)
 
+  // Controls which step MissionModalView opens on.
+  // Stays at 0 (Mission selection) until a mission is auto-selected, then
+  // advances past the Mission step once mission data confirms the correct step.
+  const [currentStepIndex, setCurrentStepIndex] = useState(0)
+  // Set when auto-select picks a mission; cleared once the step advance fires.
+  const pendingAutoAdvanceRef = useRef(false)
+
   // Auto-select mission from globalModalId meta if provided (only once on initial load)
   useEffect(() => {
     const missionPath = globalModalId?.meta?.mission
     const eventData = globalModalId?.meta?.eventData
-
-    // Reset the ref when modal closes (when globalModalId becomes null or changes)
-    if (!globalModalId?.id || globalModalId?.id !== 'newMission') {
-      hasAutoSelectedRef.current = false
-      return
-    }
 
     // Gate on all three data sources. Returning early (without touching the ref)
     // lets the effect retry naturally when any loading flag flips to false —
@@ -134,28 +135,29 @@ const MissionModal: React.FC<MissionModalProps> = ({
       )
 
       if (matchingMission) {
-        // Set ref only after a confirmed match so the effect can still retry
-        // on later renders if template missions arrive after recent/frequent runs.
-        // Once all three loading flags are false and a match is found, all future
-        // re-renders (including Back navigation) will see the ref as true and skip.
-        hasAutoSelectedRef.current = true
-        setSelectedMission(matchingMission.id)
-        // If rerunning from schedule history (has eventData), always use 'Recent Runs'
-        if (eventData) {
-          setSelectedMissionCategory('Recent Runs')
-        } else if (matchingMission.recentRun) {
-          setSelectedMissionCategory('Recent Runs')
-        } else if (matchingMission.frequentRun) {
-          setSelectedMissionCategory('Frequent Runs')
-        } else if (matchingMission.category) {
-          // Set category based on mission's category
-          const categoryId = missionCategories.find(
-            (c) =>
-              c.name === matchingMission.category ||
-              c.id === matchingMission.category
-          )?.id
-          if (categoryId) {
-            setSelectedMissionCategory(categoryId)
+        // Only apply if still on Mission step and no manual pick has been made.
+        // Ref is set inside so a delayed load doesn't fire after the operator has moved on.
+        if (currentStepIndex === 0 && !selectedMission) {
+          hasAutoSelectedRef.current = true
+          pendingAutoAdvanceRef.current = true
+          setSelectedMission(matchingMission.id)
+          // Don't set the step here — wait for selectedMissionData to load so
+          // we can skip Waypoints for missions that don't take them (see effect below).
+          if (eventData) {
+            setSelectedMissionCategory('Recent Runs')
+          } else if (matchingMission.recentRun) {
+            setSelectedMissionCategory('Recent Runs')
+          } else if (matchingMission.frequentRun) {
+            setSelectedMissionCategory('Frequent Runs')
+          } else if (matchingMission.category) {
+            const categoryId = missionCategories.find(
+              (c) =>
+                c.name === matchingMission.category ||
+                c.id === matchingMission.category
+            )?.id
+            if (categoryId) {
+              setSelectedMissionCategory(categoryId)
+            }
           }
         }
       }
@@ -169,6 +171,8 @@ const MissionModal: React.FC<MissionModalProps> = ({
     recentRunsLoading,
     frequentRunsLoading,
     isMissionListLoading,
+    currentStepIndex,
+    selectedMission,
   ])
 
   // Missions with parameter/waypoint overrides that should be applied.
@@ -192,6 +196,8 @@ const MissionModal: React.FC<MissionModalProps> = ({
   })
 
   const handleSelectMission = (id?: string | null) => {
+    // Cancel any pending auto-advance if the operator picks a mission manually.
+    pendingAutoAdvanceRef.current = false
     setSelectedMission(id ?? undefined)
   }
 
@@ -254,6 +260,33 @@ const MissionModal: React.FC<MissionModalProps> = ({
         will be skipped/Longitude of ${makeOrdinal(index + 1)} waypoint.`,
       }
     }) ?? []
+
+  // Advance past the Mission step once selectedMissionData is available after
+  // auto-select. Mirrors the skip chain in useMissionModalSteps.handleNext:
+  // skip Waypoints if empty, then Parameters if empty, then Safety & Comms
+  // if both empty. Guard on step 0 so a slow script load cannot jump the
+  // operator backward if they already clicked Next.
+  useEffect(() => {
+    if (!pendingAutoAdvanceRef.current || !selectedMissionData) return
+    if (currentStepIndex !== 0) {
+      pendingAutoAdvanceRef.current = false
+      return
+    }
+    pendingAutoAdvanceRef.current = false
+    let nextStep = 1
+    if (waypoints.length === 0) nextStep = 2
+    if (nextStep === 2 && parameters.length === 0) nextStep = 3
+    if (nextStep === 3 && safetyParams.length === 0 && commsParams.length === 0)
+      nextStep = 4
+    setCurrentStepIndex(nextStep)
+  }, [
+    selectedMissionData,
+    waypoints,
+    parameters,
+    safetyParams,
+    commsParams,
+    currentStepIndex,
+  ])
 
   const { data: stationsData } = useStations({ enabled: waypoints.length > 0 })
   // GeoJSON coordinates are in [lon, lat] order
@@ -360,7 +393,8 @@ const MissionModal: React.FC<MissionModalProps> = ({
         height: 'calc(100vh - 6rem)',
       }}
       alternativeAddresses={alternativeAddresses}
-      currentStepIndex={0}
+      currentStepIndex={currentStepIndex}
+      onStepIndexChange={setCurrentStepIndex}
       vehicleName={capitalize(vehicleName)}
       bottomDepth="n/a"
       totalDistance={estDistance ? `${estDistance.toPrecision(4)}km` : 'n/a'}
@@ -386,7 +420,9 @@ const MissionModal: React.FC<MissionModalProps> = ({
       onFocusWaypoint={onFocusWaypoint}
       vehicles={vehicles}
       loading={sendingCommand}
-      missionsLoading={recentRunsLoading || frequentRunsLoading}
+      missionsLoading={
+        recentRunsLoading || frequentRunsLoading || isMissionListLoading
+      }
       previewText={previewText}
       previewSbdCount={previewSbdCount}
       unitOptions={unitsData}

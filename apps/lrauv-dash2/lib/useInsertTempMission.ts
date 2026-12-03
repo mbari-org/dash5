@@ -33,19 +33,17 @@ export const useInsertTempMission = ({
     const eventIsoTime = globalModalMeta?.eventIsoTime
     const eventVehicleName = globalModalMeta?.eventVehicleName
 
-    if (
-      !eventData ||
-      !missionPath ||
-      !selectedMissionData?.latLonNamePairs ||
-      !missions
-    ) {
+    if (!eventData || !missionPath || !missions) {
       return missions
     }
 
-    // Extract overrides from eventData
+    // Extract overrides from eventData. latLonNamePairs may not be loaded yet
+    // (selectedMissionData arrives after the first auto-select render); pass an
+    // empty array so the temp entry exists immediately with parameter overrides
+    // but no waypoint overrides. The memo re-runs once latLonNamePairs load.
     const { parameterOverrides, waypointOverrides } = extractOverrides(
       eventData,
-      selectedMissionData.latLonNamePairs
+      selectedMissionData?.latLonNamePairs ?? []
     )
 
     // Always create temporary mission entry when rerunning from schedule history
