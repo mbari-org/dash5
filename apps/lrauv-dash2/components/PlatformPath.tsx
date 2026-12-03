@@ -1,10 +1,11 @@
 import React, { useMemo, useState, useEffect, useCallback } from 'react'
 import { Marker, Polyline, Tooltip, CircleMarker } from 'react-leaflet'
 import L from 'leaflet'
-import { usePlatformPositions } from '@mbari/api-client'
+import { useQuery, useQueryClient } from 'react-query'
+import { usePlatformPositions, PlatformPosition } from '@mbari/api-client'
 import { createLogger } from '@mbari/utils'
-import { useTick } from '../lib/useTick'
-import { PLATFORM_PANE, PLATFORM_LOOKBACK_DAYS } from '../lib/constants'
+import { PLATFORM_PANE } from '../lib/constants'
+import { XEVENT_BUFFER_KEY } from '../lib/useWebSocketListeners'
 
 const logger = createLogger('PlatformPath')
 
@@ -27,7 +28,6 @@ export interface PlatformPathProps {
   startDate?: string
   endDate?: string
   limitPositions?: number
-  refreshIntervalMs?: number
 }
 
 export const PlatformPath: React.FC<PlatformPathProps> = ({
@@ -39,7 +39,6 @@ export const PlatformPath: React.FC<PlatformPathProps> = ({
   startDate,
   endDate,
   limitPositions = 20,
-  refreshIntervalMs = 5 * 60_000,
 }) => {
   const [hovered, setHovered] = useState(false)
   const [currentPosHovered, setCurrentPosHovered] = useState(false)
@@ -53,19 +52,13 @@ export const PlatformPath: React.FC<PlatformPathProps> = ({
     setIconFailed(false)
   }, [iconUrl])
 
-  const nowMs = useTick(refreshIntervalMs)
-
+  // Use date window when provided; otherwise lastNumberOfFixes only — XEvent keeps positions current.
   const queryWindow = useMemo(() => {
     if (startDate && endDate) {
       return { startDate, endDate }
     }
-    const end = nowMs
-    const start = end - PLATFORM_LOOKBACK_DAYS * 24 * 60 * 60 * 1000
-    return {
-      startDate: new Date(start).toISOString(),
-      endDate: new Date(end).toISOString(),
-    }
-  }, [startDate, endDate, nowMs])
+    return {}
+  }, [startDate, endDate])
 
   const {
     data: positionData,
@@ -83,9 +76,34 @@ export const PlatformPath: React.FC<PlatformPathProps> = ({
     }
   )
 
+  // Subscribe to XEvent buffer without fetching; initialData seeds pre-mount positions from cache.
+  const queryClient = useQueryClient()
+  const xeventBufferKey = ['trackdb', XEVENT_BUFFER_KEY, platformId]
+  const { data: xeventBuffer } = useQuery<PlatformPosition[]>(
+    xeventBufferKey,
+    () => [],
+    {
+      enabled: false,
+      staleTime: Infinity,
+      cacheTime: Infinity,
+      initialData: () =>
+        queryClient.getQueryData<PlatformPosition[]>(xeventBufferKey),
+    }
+  )
+
   const displayPositions = useMemo(() => {
-    const positions = positionData?.positions
-    if (!positions || positions.length === 0) return []
+    const serverPositions = positionData?.positions ?? []
+
+    // Merge XEvent buffer — keep positions newer than server's latest (>= preserves same-timestamp corrections).
+    const latestServerTimeMs =
+      serverPositions.length > 0
+        ? Math.max(...serverPositions.map((p) => p.timeMs))
+        : 0
+    const freshXEvent = (xeventBuffer ?? []).filter(
+      (p) => p.timeMs >= latestServerTimeMs
+    )
+    const positions = [...freshXEvent, ...serverPositions]
+    if (positions.length === 0) return []
 
     const sorted = [...positions].sort((a, b) => b.timeMs - a.timeMs)
     const seen = new Set<number>()
@@ -97,7 +115,7 @@ export const PlatformPath: React.FC<PlatformPathProps> = ({
       if (deduped.length >= limitPositions) break
     }
     return deduped
-  }, [positionData, limitPositions])
+  }, [positionData, xeventBuffer, limitPositions])
 
   const route = useMemo(() => {
     if (displayPositions.length === 0) return []
@@ -157,14 +175,20 @@ export const PlatformPath: React.FC<PlatformPathProps> = ({
     }
   }, [error, platformId])
 
-  if (isLoading) {
+  // Only hide while loading when the XEvent buffer has nothing to show yet —
+  // if live positions arrived before HTTP finishes, render them immediately.
+  if (isLoading && displayPositions.length === 0) {
     return null
   }
 
   // If keepPreviousData is in effect, positionData still holds the last
   // successful fetch even when error is set — continue rendering the stale
   // track rather than hiding it. Only bail out if there is nothing to show (#837).
-  if (error && !positionData?.positions?.length) {
+  if (
+    error &&
+    !positionData?.positions?.length &&
+    displayPositions.length === 0
+  ) {
     return null
   }
 

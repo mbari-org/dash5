@@ -11,6 +11,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCaretRight, faCheckCircle } from '@fortawesome/free-solid-svg-icons'
 import { useQueryClient, QueryClient } from 'react-query'
 import { usePlatformSelectionWorkflow } from '../lib/usePlatformSelectionWorkflow'
+import { XEVENT_BUFFER_KEY } from '../lib/useWebSocketListeners'
 import { PlatformSection } from './PlatformSection'
 import { useMapCamera } from './MapCameraContext'
 
@@ -38,8 +39,8 @@ const latestFiniteFix = (
 const latestFixQueryKey = (platformId: string) =>
   [...TRACKDB_POSITIONS_KEY, platformId, 'positions', 1] as const
 
-// Scans all cached position queries for a platform (track + last-1) and
-// returns the newest finite fix across all entries.
+// Scans all cached position queries and the XEvent buffer for a platform
+// (track + last-1 + live buffer) and returns the newest finite fix.
 const cachedLatestPosition = (
   queryClient: QueryClient,
   platformId: string
@@ -55,6 +56,16 @@ const cachedLatestPosition = (
     if (fromCache && (!latest || fromCache.timeMs > latest.timeMs)) {
       latest = fromCache
     }
+  }
+  // Also check XEvent buffer so Center Map works before HTTP cache warms up.
+  const xeventBuffer = queryClient.getQueryData<PositionFix[]>([
+    'trackdb',
+    XEVENT_BUFFER_KEY,
+    platformId,
+  ])
+  const fromBuffer = latestFiniteFix({ positions: xeventBuffer ?? [] })
+  if (fromBuffer && (!latest || fromBuffer.timeMs > latest.timeMs)) {
+    latest = fromBuffer
   }
   return latest ? { lat: latest.lat, lon: latest.lon } : null
 }
@@ -104,19 +115,19 @@ export const PlatformsListModal: React.FC<PlatformsListModalProps> = ({
   }, [])
   const [noPositionIds, setNoPositionIds] = useState<Set<string>>(new Set())
 
-  // When PlatformPath fills the track cache, re-enable any platforms that now
-  // have a valid position. Filtered to TrackDB position updates only to avoid
-  // churn from unrelated app polls (depth, events, vehicles, etc.).
+  // When PlatformPath fills the track cache or the XEvent buffer writes a live
+  // position, re-enable any platforms that now have a valid position. Filtered
+  // to TrackDB position and XEvent buffer updates only to avoid churn from
+  // unrelated app polls (depth, events, vehicles, etc.).
   useEffect(() => {
     return queryClient.getQueryCache().subscribe((event) => {
       if (event?.type !== 'queryUpdated') return
       const key = event.query.queryKey as unknown[]
-      if (
-        key[0] !== 'trackdb' ||
-        key[1] !== 'platforms' ||
-        key[3] !== 'positions'
-      )
-        return
+      const isPositionQuery =
+        key[0] === 'trackdb' && key[1] === 'platforms' && key[3] === 'positions'
+      const isXEventBuffer =
+        key[0] === 'trackdb' && key[1] === XEVENT_BUFFER_KEY
+      if (!isPositionQuery && !isXEventBuffer) return
       setNoPositionIds((prev) => {
         if (!prev.size) return prev
         const toRemove = Array.from(prev).filter((id) =>

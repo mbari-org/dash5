@@ -42,11 +42,19 @@ jest.mock('@mbari/utils', () => ({
   createLogger: jest.fn(() => ({ debug: jest.fn(), warn: jest.fn() })),
 }))
 
-jest.mock('../lib/useTick', () => ({ useTick: () => Date.now() }))
+// Mock useQuery for the XEvent buffer; override per-test with jest.mocked(useQuery).mockReturnValue.
+jest.mock('react-query', () => ({
+  useQuery: jest.fn(() => ({ data: undefined })),
+  useQueryClient: jest.fn(() => ({ getQueryData: jest.fn(() => undefined) })),
+}))
 
+import { useQuery } from 'react-query'
 import { PlatformPath, isTimeoutError } from '../components/PlatformPath'
 
-beforeEach(() => mockUsePlatformPositions.mockReset())
+beforeEach(() => {
+  mockUsePlatformPositions.mockReset()
+  jest.mocked(useQuery).mockReturnValue({ data: undefined } as any)
+})
 
 // ─── Pure helper: isTimeoutError ──────────────────────────────────────────────
 
@@ -87,7 +95,7 @@ describe('isTimeoutError', () => {
 // ─── Rendering behaviour ──────────────────────────────────────────────────────
 
 describe('PlatformPath rendering', () => {
-  it('renders nothing while loading', () => {
+  it('renders nothing while loading with no XEvent buffer', () => {
     mockUsePlatformPositions.mockReturnValue({
       data: undefined,
       isLoading: true,
@@ -95,6 +103,20 @@ describe('PlatformPath rendering', () => {
     })
     const { container } = render(<PlatformPath platformId="abc" />)
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('renders live positions from XEvent buffer while HTTP is still loading', () => {
+    mockUsePlatformPositions.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      error: null,
+    })
+    // Simulate XEvent buffer arriving before HTTP finishes
+    jest.mocked(useQuery).mockReturnValue({
+      data: [{ timeMs: 1700000060000, lat: 36.7, lon: -122.1 }],
+    } as any)
+    const { container } = render(<PlatformPath platformId="abc" />)
+    expect(container).not.toBeEmptyDOMElement()
   })
 
   it('renders nothing when an error occurs', () => {
@@ -197,5 +219,32 @@ describe('PlatformPath rendering', () => {
     expect(markers[0]).toHaveAttribute('data-radius', '8')
     expect(markers[1]).toHaveAttribute('data-radius', '2')
     expect(markers[2]).toHaveAttribute('data-radius', '2')
+  })
+
+  it('merges XEvent buffer positions newer than the server latest into displayPositions', () => {
+    // Server has positions up to timeMs 2000.
+    mockUsePlatformPositions.mockReturnValue({
+      data: {
+        positions: [
+          { timeMs: 2000, lat: 36.1, lon: -122.1 },
+          { timeMs: 1000, lat: 36.0, lon: -122.0 },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    })
+    // XEvent buffer has a newer position not yet on the server.
+    jest.mocked(useQuery).mockReturnValue({
+      data: [{ timeMs: 3000, lat: 36.2, lon: -122.2 }],
+    } as any)
+
+    const { getAllByTestId } = render(
+      <PlatformPath platformId="abc" platformName="Test Platform" />
+    )
+    // 3 positions total: 1 prominent + 2 historical = 3 circle markers
+    const markers = getAllByTestId('circle-marker')
+    expect(markers).toHaveLength(3)
+    // Latest (from XEvent buffer, timeMs 3000) is at the front
+    expect(markers[0]).toHaveAttribute('data-radius', '8')
   })
 })
