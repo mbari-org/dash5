@@ -321,7 +321,7 @@ const OverViewMap: React.FC<{
   // handleGPSFix - called when a GPS fix is received
   const handleGPSFix = useCallback(
     (gps: VPosDetail) => {
-      if ((latestGPS?.isoTime ?? 0) > gps.isoTime || !latestGPS) {
+      if (!latestGPS || gps.isoTime > latestGPS.isoTime) {
         setLatestGPS(gps)
       }
       // Store position for bounds calculation

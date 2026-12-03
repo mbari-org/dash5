@@ -425,6 +425,8 @@ const VehiclePath: React.FC<VehiclePathProps> = ({
   }, [dimTime, gpsFixes, dimCoord])
 
   const fitRef = useRef<string | null | undefined>(null)
+  // Fit grouped bounds once on first load; ignore subsequent GPS updates.
+  const hasInitialGroupFit = useRef(false)
   const fitPositionsAsString = fitPositions?.flat().join()
 
   // Fit bounds for Deployment Map
@@ -450,7 +452,14 @@ const VehiclePath: React.FC<VehiclePathProps> = ({
           }
         }
       } else {
-        dispatch({ type: 'append', coords: { [name]: fitPositions } })
+        // Lock in only after a usable bounds (2+ points). A single-point
+        // first response would leave the vehicle unfittable otherwise.
+        if (!hasInitialGroupFit.current) {
+          dispatch({ type: 'append', coords: { [name]: fitPositions } })
+          if (fitPositions.length > 1) {
+            hasInitialGroupFit.current = true
+          }
+        }
         fitRef.current = fitPositionsAsString
       }
     }
