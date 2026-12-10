@@ -26,6 +26,7 @@ export interface GetVPosResponse {
   gpsFixes: VPosDetail[]
   argoReceives: VPosDetail[]
   emergencies: VPosDetail[]
+  navigatingToWaypoints: VPosDetail[]
   reachedWaypoints: VPosDetail[]
 }
 
