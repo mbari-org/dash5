@@ -23,7 +23,6 @@ import {
   recentPositionsWithinWindow,
   lrauvsRootHoverPositions,
 } from '../lib/vehiclePathUtils'
-import { GPS_FIXES_DISPLAY_CAP } from './LrauvsLayerSection'
 
 const getDistance = (a: VPosDetail, b: LatLng) =>
   distance([a.longitude, a.latitude], [b.lng, b.lat])
@@ -1082,9 +1081,9 @@ const VehiclePath: React.FC<VehiclePathProps> = ({
             case 'gpsFixes':
               // Use displayedFixes (deduplicated, same set as the visible dots)
               // so hover rings and dots are always in sync.
-              pts = displayedFixes
-                .slice(0, GPS_FIXES_DISPLAY_CAP)
-                .map((p) => [p.latitude, p.longitude] as [number, number])
+              pts = displayedFixes.map(
+                (p) => [p.latitude, p.longitude] as [number, number]
+              )
               break
             case 'waypoints':
               // Dash4 parity: allPoints = latestPosition + planned points.
@@ -1136,12 +1135,12 @@ const VehiclePath: React.FC<VehiclePathProps> = ({
             now: minuteTick,
           })
         } else {
-          // Vehicle name hover: yellow rings at last-20 GPS positions,
+          // Vehicle name hover: yellow rings at GPS positions,
           // but only when GPS Fixes leaf is checked.
           if (showGpsFixes) {
-            pts = displayedFixes
-              .slice(0, GPS_FIXES_DISPLAY_CAP)
-              .map((p) => [p.latitude, p.longitude] as [number, number])
+            pts = displayedFixes.map(
+              (p) => [p.latitude, p.longitude] as [number, number]
+            )
           }
         }
 

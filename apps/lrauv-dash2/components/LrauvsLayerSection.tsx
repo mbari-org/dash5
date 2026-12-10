@@ -17,9 +17,6 @@ interface LrauvsLayerSectionProps {
   toggleExpanded: (section: string) => void
 }
 
-/** Max GPS fix dots shown on the map; matches the hover and label cap. */
-export const GPS_FIXES_DISPLAY_CAP = 20
-
 const LEAF_LABELS: Record<VehicleLeafKey, string> = {
   gpsFixes: 'GPS fixes',
   waypoints: 'Waypoints',
@@ -95,15 +92,7 @@ export const LrauvsLayerSection: React.FC<LrauvsLayerSectionProps> = ({
     (vehicleName: string, leaf: VehicleLeafKey) => {
       const positions = getVehicleLeafPositions(vehicleName)
       const raw = positions?.[leaf] ?? []
-      // GPS fixes are capped at GPS_FIXES_DISPLAY_CAP on the map.
-      // Waypoints: the registered array is [latestPosition, ...points],
-      // and the hover shows latestPosition + up to 20 planned points (21 total).
-      const pts =
-        leaf === 'gpsFixes'
-          ? raw.slice(0, GPS_FIXES_DISPLAY_CAP)
-          : leaf === 'waypoints'
-          ? raw.slice(0, GPS_FIXES_DISPLAY_CAP + 1)
-          : raw
+      const pts = raw
       const bounds = computeBounds(pts)
       if (bounds) setFlyToRequest({ lat: 0, lon: 0, bounds })
     },
@@ -139,26 +128,15 @@ export const LrauvsLayerSection: React.FC<LrauvsLayerSectionProps> = ({
 
   const handleCenterAll = useCallback(() => {
     // Dash4 parity: only include positions from checked (visible) leaves.
-    // GPS fixes are capped at GPS_FIXES_DISPLAY_CAP to match rendered dots.
-    // Waypoints are capped at 1 (latestPosition) + 20 planned points,
-    // matching the per-leaf hover and center-on-vehicle behavior.
     // Use activeVehicleNames so a search filter scopes the center action
     // to visible vehicles only, matching checkbox behavior.
-    const WAYPOINTS_CAP = GPS_FIXES_DISPLAY_CAP + 1
     const pts: [number, number][] = []
     activeVehicleNames.forEach((vn) => {
       const positions = getVehicleLeafPositions(vn)
       if (positions) {
         ORDERED_LEAF_KEYS.forEach((leaf) => {
           if (isLeafChecked(vn, leaf)) {
-            const raw = positions[leaf] ?? []
-            const capped =
-              leaf === 'gpsFixes'
-                ? raw.slice(0, GPS_FIXES_DISPLAY_CAP)
-                : leaf === 'waypoints'
-                ? raw.slice(0, WAYPOINTS_CAP)
-                : raw
-            pts.push(...capped)
+            pts.push(...(positions[leaf] ?? []))
           }
         })
       }
@@ -270,32 +248,12 @@ export const LrauvsLayerSection: React.FC<LrauvsLayerSectionProps> = ({
                     return null
                   }
 
-                  // GPS fixes: the layer section represents only the last
-                  // GPS_FIXES_DISPLAY_CAP fixes (Dash4 parity) — that is
-                  // what center-on and hover-overlay use. When the full
-                  // deployment has more, show "last 20/N" so the operator
-                  // knows the layer tracks the most recent subset.
-                  // (The trackline itself always renders all surfacing dots.)
-                  const isCappedLeaf = leaf === 'gpsFixes'
-                  const layerCount =
-                    isCappedLeaf && count !== null
-                      ? Math.min(count, GPS_FIXES_DISPLAY_CAP)
-                      : count
                   const countSuffix = count !== null ? ` (${count})` : ''
 
                   const label = (
                     <>
                       {LEAF_LABELS[leaf]}
-                      {isCappedLeaf &&
-                      count !== null &&
-                      count > GPS_FIXES_DISPLAY_CAP ? (
-                        <>
-                          {' '}
-                          (<em>last</em> {layerCount}/{count})
-                        </>
-                      ) : countSuffix ? (
-                        countSuffix
-                      ) : null}
+                      {countSuffix || null}
                     </>
                   )
                   const checked = isLeafChecked(vehicleName, leaf)
